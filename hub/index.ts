@@ -90,7 +90,10 @@ app.get("/api/overview", dashboardAuth, (_req, res) => {
     apps: apps.map((a) => ({
       id: a.id,
       name: a.name,
-      checks: (state.checks[a.id] ?? []).slice(-40),
+      description: a.description,
+      intervalSec: a.intervalSec,
+      monitored: a.id === "demo-shop" || env.monitorExternal,
+      checks: (state.checks[a.id] ?? []).slice(-120),
       errors5m: (state.events[a.id] ?? []).filter((e) => e.level === "error" && now - e.at < 300_000).length,
       muted: (state.mutes[a.id] ?? 0) > now,
     })),

@@ -78,6 +78,7 @@ export interface AlertLog {
   at: number;
   text: string;
   delivered: "telegram" | "console";
+  buttons?: { text: string; data: string }[];
 }
 
 export interface State {

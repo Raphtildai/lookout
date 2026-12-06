@@ -79,7 +79,7 @@ export async function triageEmail(e: RawEmail): Promise<EmailItem> {
         needsReply: o.needs_reply,
         replyDraft: suspicious ? null : o.reply_draft,
         suspicious,
-        suspiciousReason: [o.suspicious_reason, ...flags].filter(Boolean).join("; ") || null,
+        suspiciousReason: [o.suspicious_reason, ...flags].filter(Boolean).map((x) => x!.trim().replace(/[.;]+$/, "")).join("; ") || null,
         by: "model",
       };
     } catch (err) {

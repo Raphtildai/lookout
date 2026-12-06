@@ -4,59 +4,97 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Lookout</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔭</text></svg>" />
   <link rel="stylesheet" href="/dashboard.css" />
 </head>
 <body>
-  <header class="top">
-    <div>
-      <h1>🔭 Lookout</h1>
-      <p class="sub">One AI agent for all my apps: it answers their users, watches them, sorts my inbox, and messages my phone when something needs me.</p>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🔭</span>
+      <div>
+        <h1>Lookout</h1>
+        <p>One AI agent for all my apps</p>
+      </div>
     </div>
+    <div id="overall" class="overall">Loading…</div>
     <div id="chips" class="chips"></div>
   </header>
 
-  <main class="grid">
-    <section class="col">
-      <h2>Apps</h2>
-      <div id="apps"></div>
+  <section id="kpis" class="kpis" aria-label="Key numbers"></section>
 
-      <div id="demo" class="card demo" hidden>
-        <h2>Try it</h2>
-        <p class="muted">Break the demo shop and watch the alert arrive in the phone panel. Recovery is detected the same way.</p>
-        <div class="row">
-          <button data-chaos="down">Take it down</button>
-          <button data-chaos="slow">Make it slow</button>
-          <button data-chaos="errors">Break checkout</button>
-          <button data-chaos="ok" class="ghost">Fix it</button>
+  <section id="demo" class="demo" hidden aria-label="Guided demo">
+    <div class="demo-title"><span class="badge-demo">Live demo</span> Break something and watch Lookout react</div>
+    <ol class="demo-steps">
+      <li>
+        <span class="step-n">1</span>
+        <div>
+          <b>Break the demo shop</b>
+          <div class="btn-row">
+            <button class="btn danger" data-chaos="errors">Break checkout</button>
+            <button class="btn danger soft" data-chaos="slow">Make it slow</button>
+            <button class="btn danger soft" data-chaos="down">Take it down</button>
+            <button class="btn ok" data-chaos="ok">Fix it</button>
+          </div>
+          <small>Shop state: <b id="chaos">ok</b></small>
         </div>
-        <p class="muted small">Demo shop state: <b id="chaos">ok</b> · <a href="/demo-shop/" target="_blank">open the shop and its chat ↗</a></p>
-        <h3>Send an email to the inbox</h3>
-        <div class="row" id="demoEmails"></div>
+      </li>
+      <li>
+        <span class="step-n">2</span>
+        <div><b>Watch the phone</b><small>One alert with Claude's diagnosis. Fixing it sends "Resolved".</small></div>
+      </li>
+      <li>
+        <span class="step-n">3</span>
+        <div>
+          <b>Send an email to the inbox</b>
+          <div class="btn-row" id="demoEmails"></div>
+        </div>
+      </li>
+      <li>
+        <span class="step-n">4</span>
+        <div><b>Talk to the shop's assistant</b><small><a href="/demo-shop/" target="_blank" rel="noopener">Open Kahawa Beans ↗</a> and say you were charged twice.</small></div>
+      </li>
+    </ol>
+  </section>
+
+  <main class="layout">
+    <section class="col-apps" aria-label="Apps">
+      <div class="section-head"><h2>Apps</h2><span id="refreshed" class="muted small"></span></div>
+      <div id="apps"></div>
+    </section>
+
+    <section class="col-feed" aria-label="Activity">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="incidents" class="tab active">Incidents <span class="count" id="c-incidents">0</span></button>
+        <button role="tab" data-tab="emails" class="tab">Inbox <span class="count" id="c-emails">0</span></button>
+        <button role="tab" data-tab="chats" class="tab">Chats <span class="count" id="c-chats">0</span></button>
       </div>
+      <div id="panel" class="panel" role="tabpanel"></div>
     </section>
 
-    <section class="col">
-      <h2>Incidents</h2>
-      <div id="incidents"></div>
-      <h2>Inbox triage</h2>
-      <div id="emails"></div>
-      <h2>Chats</h2>
-      <div id="chats"></div>
-    </section>
-
-    <section class="col phone-col">
+    <aside class="col-phone" aria-label="Phone">
       <div class="phone">
-        <div class="phone-head">Lookout bot <small id="tg"></small></div>
+        <div class="phone-notch"></div>
+        <div class="phone-head">
+          <span class="bot-avatar">🔭</span>
+          <div><b>Lookout bot</b><small id="tg">bot</small></div>
+        </div>
         <div id="alerts" class="phone-log"></div>
         <form id="cmd" class="phone-input">
-          <input placeholder="/status, /incidents, /digest, /mute all 30…" aria-label="Command" />
-          <button>Send</button>
+          <input placeholder="Message: /status, /digest, /mute all 30…" aria-label="Command" autocomplete="off" />
+          <button aria-label="Send">➤</button>
         </form>
+        <div class="quick" id="quick">
+          <button data-cmd="/status">/status</button>
+          <button data-cmd="/incidents">/incidents</button>
+          <button data-cmd="/emails">/emails</button>
+          <button data-cmd="/digest">/digest</button>
+        </div>
       </div>
-      <p class="muted small center">The same messages and commands as the Telegram bot.</p>
-    </section>
+      <p class="muted small center">The same messages, buttons and commands as the Telegram bot.</p>
+    </aside>
   </main>
 
+  <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="/dashboard.js"></script>
 </body>
 </html>

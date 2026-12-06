@@ -32,7 +32,7 @@ export async function notify(html: string, buttons: Button[] = []): Promise<void
     }
   }
   if (delivered === "console") console.log("\n[ALERT]\n" + html.replace(/<[^>]+>/g, "") + "\n");
-  state.alerts.push({ at: Date.now(), text: html, delivered });
+  state.alerts.push({ at: Date.now(), text: html, delivered, buttons });
   save();
 }
 
