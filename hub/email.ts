@@ -1,7 +1,8 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { z } from "zod/v4";
-import { apps, appById, env } from "./config.js";
+import { env } from "./config.js";
+import { appById, inQuietHours, listApps } from "./registry.js";
 import { esc, injectionSignals, untrusted } from "./guard.js";
 import { hasKey, structured } from "./llm.js";
 import { isMuted, newId, save, state, type EmailItem } from "./store.js";
@@ -15,10 +16,11 @@ export interface RawEmail {
   receivedAt: number;
 }
 
-const appIds = apps.map((a) => a.id);
+const webApps = () => listApps().filter((a) => a.type === "web");
+const appIds = () => webApps().map((a) => a.id);
 
-const EmailSchema = z.object({
-  app_id: z.string().nullable().describe(`Which app this is about: one of ${appIds.join(", ")}; null if none`),
+const emailSchema = () => z.object({
+  app_id: z.string().nullable().describe(`Which app this is about: one of ${appIds().join(", ")}; null if none`),
   category: z.enum(["customer_support", "payment_or_billing", "security", "outage_report", "business_opportunity", "job_or_career", "personal", "newsletter_or_marketing", "phishing_or_spam", "other"]),
   urgency: z.enum(["urgent", "normal", "low"]),
   summary: z.string().describe("One or two sentences: who wants what"),
@@ -28,8 +30,8 @@ const EmailSchema = z.object({
   suspicious_reason: z.string().nullable(),
 });
 
-const SYSTEM = `You triage the inbox of a solo developer who runs these apps:
-${apps.map((a) => `- ${a.id}: ${a.name}. ${a.description}`).join("\n")}
+const system = () => `You triage the inbox of a solo developer who runs these apps:
+${webApps().map((a) => `- ${a.id}: ${a.name}. ${a.description}`).join("\n")}
 
 Decide which app an email concerns, how urgent it is for the owner, and draft a reply when one is needed.
 
@@ -44,7 +46,7 @@ export function ruleTriage(e: RawEmail): Omit<EmailItem, "id" | "uid" | "receive
   const urgent = /(urgent|asap|down|not working|cannot|can't|paid but|refund|hack|breach|security)/.test(t);
   const low = /(unsubscribe|newsletter|no-?reply|promotion|webinar)/.test(t);
   return {
-    appId: appIds.find((id) => t.includes(id) || t.includes(appById(id)!.name.toLowerCase().split(" ")[0])) ?? null,
+    appId: matchApp(e) ?? appIds().find((id) => t.includes(id) || t.includes(appById(id)!.name.toLowerCase().split(" ")[0])) ?? null,
     category: flags.length ? "phishing_or_spam" : low ? "newsletter_or_marketing" : "other",
     urgency: flags.length || low ? "low" : urgent ? "urgent" : "normal",
     summary: e.subject,
@@ -56,23 +58,35 @@ export function ruleTriage(e: RawEmail): Omit<EmailItem, "id" | "uid" | "receive
   };
 }
 
+/** The app whose sender domains or keywords (set per app) match this email. */
+export function matchApp(e: RawEmail): string | null {
+  const from = e.from.toLowerCase();
+  const text = `${e.subject} ${e.text}`.toLowerCase();
+  for (const a of webApps()) {
+    if (a.settings.emailDomains.some((d) => from.includes("@" + d) || from.includes("." + d))) return a.id;
+    if (a.settings.emailKeywords.some((k) => k && text.includes(k))) return a.id;
+  }
+  return null;
+}
+
 export async function triageEmail(e: RawEmail): Promise<EmailItem> {
   const flags = injectionSignals(`${e.subject}\n${e.text}`);
   let t: ReturnType<typeof ruleTriage>;
   if (!hasKey()) t = ruleTriage(e);
   else
     try {
+      const hint = matchApp(e);
       const o = await structured({
-        schema: EmailSchema,
-        system: SYSTEM,
+        schema: emailSchema(),
+        system: system(),
         effort: "low",
         user: `Received ${new Date(e.receivedAt).toISOString()}.\n${untrusted("email", `From: ${e.from}\nSubject: ${e.subject}\n\n${e.text}`)}${
           flags.length ? `\n\nA pattern scanner flagged this email: ${flags.join("; ")}.` : ""
-        }`,
+        }${hint ? `\n\nThe owner's rules link this sender or topic to the app "${hint}".` : ""}`,
       });
       const suspicious = o.suspicious || flags.length > 0;
       t = {
-        appId: o.app_id && appIds.includes(o.app_id) ? o.app_id : null,
+        appId: o.app_id && appIds().includes(o.app_id) ? o.app_id : hint,
         category: o.category,
         urgency: o.urgency,
         summary: o.summary,
@@ -121,7 +135,8 @@ export async function processEmail(e: RawEmail): Promise<EmailItem> {
   const m = await triageEmail(e);
   state.emails.push(m);
   save();
-  if (shouldAlert(m) && !isMuted(m.appId ?? "email")) {
+  const quiet = m.appId ? inQuietHours(appById(m.appId)) && m.urgency !== "urgent" : false;
+  if (shouldAlert(m) && !isMuted(m.appId ?? "email") && !quiet) {
     m.alerted = true;
     await notify(formatEmail(m), m.replyDraft ? [{ text: "Show draft reply", data: `/draft ${m.id}` }] : []);
     save();

@@ -1,18 +1,18 @@
-import { apps, appById } from "./config.js";
+import { appById, listApps } from "./registry.js";
 import { esc } from "./guard.js";
 import { formatIncident, openIncidents } from "./incidents.js";
 import { save, state } from "./store.js";
 
-const HELP = `<b>Lookout</b> watches your apps and inbox.
+const help = () => `<b>Lookout</b> watches your apps and inbox.
 /status: health of every app
 /incidents: open incidents
 /emails: important emails from the last 24 h
 /digest: summary of the last 24 h
 /mute &lt;app|all&gt; &lt;minutes&gt; · /unmute &lt;app|all&gt;
-Apps: ${apps.map((a) => a.id).join(", ")}`;
+Apps: ` + listApps().map((a) => a.id).join(", ");
 
 export function statusText(now = Date.now()): string {
-  return apps
+  return listApps()
     .map((a) => {
       const last = (state.checks[a.id] ?? []).slice(-a.checks.length);
       const open = openIncidents().filter((i) => i.appId === a.id && i.kind !== "handoff");
@@ -47,7 +47,7 @@ export async function handleCommand(input: string, now = Date.now()): Promise<st
   switch (cmd.replace(/@.*/, "")) {
     case "/start":
     case "/help":
-      return HELP;
+      return help();
     case "/status":
       return statusText(now);
     case "/incidents": {

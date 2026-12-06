@@ -1,5 +1,6 @@
 import express from "express";
 import { env } from "./config.js";
+import { DEMO_SHOP_SECRET } from "./registry.js";
 
 /**
  * Kahawa Beans: a fictional shop that exists to be broken during the demo.
@@ -12,9 +13,9 @@ export const setChaos = (c: Chaos) => (chaos = c);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function reportError(message: string, context: string) {
-  await fetch(`${env.baseUrl}/api/events/demo-shop`, {
+  await fetch(`${env.baseUrl}/api/events`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-lookout-token": "demo-shop-token" },
+    headers: { "content-type": "application/json", "x-lookout-key": DEMO_SHOP_SECRET },
     body: JSON.stringify({ level: "error", message, context }),
   }).catch(() => {});
 }

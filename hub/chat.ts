@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { appById, knowledgeOf, type AppConfig } from "./config.js";
+import { appById, inQuietHours, knowledgeOf, type AppConfig } from "./registry.js";
 import { esc, injectionSignals } from "./guard.js";
 import { base, client, hasKey } from "./llm.js";
 import { newId, save, state, type Conversation, isMuted } from "./store.js";
@@ -50,7 +50,7 @@ Rules:
 }
 
 function statusOf(appId: string) {
-  const open = state.incidents.filter((i) => i.appId === appId && !i.resolvedAt && i.kind !== "handoff" && i.kind !== "cert");
+  const open = state.incidents.filter((i) => i.appId === appId && !i.resolvedAt && ["down", "slow", "errors"].includes(i.kind));
   const down = open.some((i) => i.kind === "down");
   return {
     status: down ? "down" : open.length ? "degraded" : "operational",
@@ -75,7 +75,7 @@ async function escalate(conv: Conversation, app: AppConfig, input: { reason: str
     lastAlertAt: now,
   });
   const flagged = conv.turns.some((t) => t.role === "user" && injectionSignals(t.text).length);
-  if (!isMuted(app.id))
+  if (!isMuted(app.id) && !(inQuietHours(app) && input.urgency !== "urgent"))
     await notify(
       [
         `🙋 <b>${input.urgency === "urgent" ? "Urgent: a" : "A"} user of ${esc(app.name)} needs you</b>`,
@@ -97,7 +97,12 @@ async function escalate(conv: Conversation, app: AppConfig, input: { reason: str
 /** One visitor message in, one reply out. Runs a short tool loop. */
 export async function chat(appId: string, conversationId: string, message: string): Promise<{ reply: string; escalated: boolean }> {
   const app = appById(appId);
-  if (!app || !app.chat) throw new Error("unknown app");
+  if (!app || !app.settings.chat) throw new Error("chat is not enabled for this app");
+  // Per-app daily budget, so a busy or abused widget cannot run up the bill.
+  const dayStart = new Date().setHours(0, 0, 0, 0);
+  const today = state.conversations.filter((c) => c.appId === appId).reduce((n, c) => n + c.turns.filter((t) => t.role === "user" && t.at >= dayStart).length, 0);
+  if (today >= app.settings.chatDailyLimit)
+    return { reply: "The assistant has reached its limit for today. Please use the contact page and the owner will get back to you.", escalated: false };
   let conv = state.conversations.find((c) => c.id === conversationId && c.appId === appId);
   if (!conv) {
     conv = { id: conversationId, appId, startedAt: Date.now(), turns: [], escalated: false };

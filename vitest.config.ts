@@ -7,6 +7,7 @@ export default defineConfig({
       ANTHROPIC_API_KEY: "",
       TELEGRAM_BOT_TOKEN: "",
       DATA_FILE: "/tmp/lookout-test-state.json",
+      REGISTRY_FILE: `/tmp/lookout-test-apps-${Date.now()}.json`,
       IMAP_HOST: "",
       DEMO_MODE: "true",
     },

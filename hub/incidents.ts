@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { appById, knowledgeOf, type AppConfig } from "./config.js";
+import { appById, inQuietHours, knowledgeOf, type AppConfig } from "./registry.js";
 import { esc, untrusted } from "./guard.js";
 import { hasKey, structured } from "./llm.js";
 import { isMuted, newId, save, state, type Incident, type Triage } from "./store.js";
@@ -32,6 +32,8 @@ export function ruleTriage(inc: Pick<Incident, "kind" | "signal">, app: AppConfi
     errors: { severity: "major", title: `Error spike in ${app.name}`, user_impact: "Some requests are failing." },
     cert: { severity: "minor", title: `${app.name} certificate expires soon`, user_impact: "Browsers will block the site when it expires." },
     handoff: { severity: "minor", title: `A user of ${app.name} needs you`, user_impact: "One person is waiting for a reply." },
+    heartbeat: { severity: "major", title: `A scheduled job of ${app.name} stopped`, user_impact: "Work that runs in the background is not happening." },
+    server: { severity: "major", title: "The server is running out of resources", user_impact: "Every app on this server may slow down or fail." },
   };
   return { ...t[inc.kind], likely_cause: inc.signal, first_steps: [], confidence: "low", by: "rules" };
 }
@@ -109,7 +111,10 @@ export async function raise(appId: string, kind: Incident["kind"], signal: strin
   state.incidents.push(inc);
   save();
   inc.triage = await triage(inc, app);
-  if (!isMuted(appId, now)) {
+  // Quiet hours hold back everything except critical problems; they show in the dashboard and digest.
+  const quiet = inQuietHours(app, new Date(now)) && inc.triage.severity !== "critical";
+  if (quiet) inc.held = true;
+  if (!isMuted(appId, now) && !quiet) {
     inc.alerts = 1;
     inc.lastAlertAt = now;
     await notify(formatIncident(inc), buttons(inc));

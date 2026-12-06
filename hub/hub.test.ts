@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { appById } from "./config.js";
+import { appById, loadRegistry } from "./registry.js";
+
+loadRegistry();
 import { handleCommand } from "./commands.js";
 import { ruleTriage as emailRules, shouldAlert } from "./email.js";
 import { injectionSignals } from "./guard.js";
@@ -13,8 +15,7 @@ function push(check: string, ok: boolean, ms: number, at: number) {
   (state.checks[shop.id] ??= []).push({ at, check, ok, status: ok ? 200 : 503, ms, detail: "" } satisfies CheckResult);
 }
 function round(ok: boolean, ms: number, at: number) {
-  push("health", ok, ms, at);
-  push("checkout", ok, ms, at);
+  for (const c of shop.checks) if (c.type === "http") push(c.name, ok, ms, at);
 }
 
 beforeEach(() => {

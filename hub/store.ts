@@ -9,6 +9,8 @@ export interface CheckResult {
   status: number | null;
   ms: number | null;
   detail: string;
+  /** Numeric reading for server metrics (percent used, load per CPU). */
+  value?: number;
 }
 
 export interface AppEvent {
@@ -31,7 +33,7 @@ export interface Triage {
 export interface Incident {
   id: string;
   appId: string;
-  kind: "down" | "slow" | "errors" | "cert" | "handoff";
+  kind: "down" | "slow" | "errors" | "cert" | "handoff" | "heartbeat" | "server";
   openedAt: number;
   updatedAt: number;
   resolvedAt: number | null;
@@ -39,6 +41,8 @@ export interface Incident {
   triage: Triage | null;
   alerts: number;
   lastAlertAt: number | null;
+  /** True when the alert was held back by quiet hours. */
+  held?: boolean;
 }
 
 export interface EmailItem {

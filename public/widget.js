@@ -1,18 +1,19 @@
 /**
  * Lookout chat widget. Add to any site:
- *   <script src="https://YOUR-HUB/widget.js" data-app="demo-shop" data-title="Support" async></script>
+ *   <script src="https://YOUR-HUB/widget.js" data-key="lk_pub_…" data-title="Support" async></script>
  */
 (function () {
   const me = document.currentScript;
   if (!me) return;
-  const appId = me.dataset.app;
+  const key = me.dataset.key;
+  if (!key) return console.warn("Lookout widget: data-key is missing");
   const title = (me.dataset.title || "Ask us anything").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const hub = new URL(me.src).origin;
-  const key = `lookout:${appId}:conversation`;
-  let conversationId = localStorage.getItem(key);
+  const store = `lookout:${key}:conversation`;
+  let conversationId = localStorage.getItem(store);
   if (!conversationId) {
     conversationId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^\w-]/g, "");
-    localStorage.setItem(key, conversationId);
+    localStorage.setItem(store, conversationId);
   }
 
   const host = document.createElement("div");
@@ -67,10 +68,10 @@
     add("u", text);
     const typing = add("a", "…");
     try {
-      const r = await fetch(`${hub}/api/chat/${appId}`, {
+      const r = await fetch(`${hub}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ conversationId, message: text }),
+        body: JSON.stringify({ key, conversationId, message: text }),
       });
       const j = await r.json();
       typing.textContent = j.reply || j.error || "Sorry, something went wrong.";

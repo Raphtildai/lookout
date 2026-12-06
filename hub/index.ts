@@ -1,40 +1,70 @@
 import express, { type NextFunction, type Request, type Response } from "express";
+import fs from "node:fs";
 import path from "node:path";
-import { apps, appById, env, ingestToken } from "./config.js";
+import { adminOnly, isAdmin, login, logout, viewer } from "./auth.js";
 import { chat } from "./chat.js";
 import { digestText, handleCommand, statusText } from "./commands.js";
+import { env } from "./config.js";
 import { chaos, demoShop, setChaos, type Chaos } from "./demo-shop.js";
 import { DEMO_EMAILS, processEmail, startEmail } from "./email.js";
+import { resolve } from "./incidents.js";
 import { hasKey } from "./llm.js";
 import { checkApp, startMonitor } from "./monitor.js";
+import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
 import { notify, startBot, telegramReady } from "./telegram.js";
 
+reg.loadRegistry();
+
 const app = express();
 app.set("trust proxy", true);
-app.use(express.json({ limit: "64kb" }));
+app.use(express.json({ limit: "128kb" }));
+
+const wrap = (fn: (req: Request, res: Response) => unknown) => async (req: Request, res: Response) => {
+  try {
+    await fn(req, res);
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+  }
+};
 
 // --- Demo shop (a breakable app on the same server) -----------------------------
+app.get(["/demo-shop", "/demo-shop/"], (_req, res) => {
+  const shop = reg.appById("demo-shop");
+  const html = fs.readFileSync(path.resolve("public/demo-shop/index.html"), "utf8").replace("{{PUBLIC_KEY}}", shop?.publicKey ?? "");
+  res.type("html").send(html);
+});
 app.use("/demo-shop", demoShop);
 
-// --- Error events from apps ------------------------------------------------------
-app.post("/api/events/:appId", (req, res) => {
-  const a = appById(req.params.appId);
-  const token = a && ingestToken(a.id);
-  if (!a || !token || req.get("x-lookout-token") !== token) return res.status(401).json({ error: "bad app or token" });
-  const b = req.body ?? {};
+// --- From apps: error events and heartbeats -----------------------------------
+function recordEvent(appId: string, b: any) {
   const ev: AppEvent = {
     at: Date.now(),
-    level: ["error", "warning", "info"].includes(b.level) ? b.level : "error",
-    message: String(b.message ?? "").slice(0, 500),
-    context: b.context ? String(b.context).slice(0, 500) : undefined,
+    level: ["error", "warning", "info"].includes(b?.level) ? b.level : "error",
+    message: String(b?.message ?? "").slice(0, 500),
+    context: b?.context ? String(b.context).slice(0, 500) : undefined,
   };
-  (state.events[a.id] ??= []).push(ev);
+  (state.events[appId] ??= []).push(ev);
   save();
+}
+
+app.post("/api/events", (req, res) => {
+  const a = reg.appBySecret(String(req.get("x-lookout-key") ?? ""));
+  if (!a) return res.status(401).json({ error: "Unknown or rotated secret key" });
+  recordEvent(a.id, req.body);
   res.json({ ok: true });
 });
 
-// --- Chat for each app's visitors ------------------------------------------------
+const heartbeat = (req: Request, res: Response) => {
+  const hit = reg.beat(String(req.params.id));
+  if (!hit) return res.status(404).json({ error: "Unknown heartbeat" });
+  resolve(hit.app.id, "heartbeat").catch(() => {});
+  res.json({ ok: true });
+};
+app.get("/api/hb/:id", heartbeat);
+app.post("/api/hb/:id", heartbeat);
+
+// --- Chat widget -----------------------------------------------------------------
 const chatHits = new Map<string, number[]>();
 function chatAllowed(ip: string) {
   const now = Date.now();
@@ -45,70 +75,121 @@ function chatAllowed(ip: string) {
   return true;
 }
 
+const originOf = (u: string) => {
+  try {
+    return new URL(u.replace("{{BASE_URL}}", env.baseUrl)).origin;
+  } catch {
+    return null;
+  }
+};
+const isLocal = (o: string) => /^http:\/\/localhost(:\d+)?$/.test(o);
+
 function chatCors(req: Request, res: Response, next: NextFunction) {
-  const a = appById(req.params.appId as string);
   const origin = req.get("origin");
-  if (origin && a && (a.allowedOrigins.includes(origin) || origin === env.baseUrl || /^http:\/\/localhost(:\d+)?$/.test(origin))) {
-    res.set({ "access-control-allow-origin": origin, "access-control-allow-headers": "content-type", "access-control-allow-methods": "POST", vary: "origin" });
+  if (origin) {
+    // The key is in the body, so CORS can't know the app yet: allow any registered app's origin.
+    const allowed = new Set([env.baseUrl, ...reg.listApps().flatMap((a) => [originOf(a.url), ...a.settings.allowedOrigins])].filter(Boolean));
+    if (allowed.has(origin) || isLocal(origin))
+      res.set({ "access-control-allow-origin": origin, "access-control-allow-headers": "content-type", "access-control-allow-methods": "POST", vary: "origin" });
   }
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 }
 
-app.options("/api/chat/:appId", chatCors);
-app.post("/api/chat/:appId", chatCors, async (req, res) => {
-  const { conversationId, message } = req.body ?? {};
+app.options("/api/chat", chatCors);
+app.post("/api/chat", chatCors, async (req, res) => {
+  const { key, conversationId, message } = req.body ?? {};
+  const a = typeof key === "string" ? reg.appByPublicKey(key) : undefined;
+  if (!a) return res.status(404).json({ error: "Unknown widget key" });
+  const origin = req.get("origin");
+  const mine = [env.baseUrl, originOf(a.url), ...a.settings.allowedOrigins];
+  if (origin && !mine.includes(origin) && !isLocal(origin)) return res.status(403).json({ error: "This widget key is not allowed on this site" });
   if (typeof conversationId !== "string" || !/^[\w-]{8,64}$/.test(conversationId) || typeof message !== "string" || !message.trim())
     return res.status(400).json({ error: "conversationId and message are required" });
   if (!chatAllowed(req.ip ?? "?")) return res.status(429).json({ error: "Too many messages. Please try again later." });
   try {
-    res.json(await chat(String(req.params.appId), conversationId, message));
+    res.json(await chat(a.id, conversationId, message));
   } catch (e) {
-    console.error("chat:", e);
+    console.error("chat:", e instanceof Error ? e.message : e);
     res.status(500).json({ error: "The assistant is unavailable. Please try again." });
   }
 });
 
-// --- Dashboard ------------------------------------------------------------------
-function dashboardAuth(req: Request, res: Response, next: NextFunction) {
-  if (env.demoMode) return next();
-  const [, b64] = (req.get("authorization") ?? "").split(" ");
-  const pass = b64 ? Buffer.from(b64, "base64").toString().split(":").slice(1).join(":") : "";
-  if (env.dashboardPassword && pass === env.dashboardPassword) return next();
-  res.set("www-authenticate", 'Basic realm="Lookout"').status(401).send("Login required");
-}
+// --- Sign-in ---------------------------------------------------------------------
+app.post("/api/login", login);
+app.post("/api/logout", logout);
+app.get("/api/session", (req, res) => res.json({ admin: isAdmin(req), demoMode: env.demoMode, passwordSet: Boolean(env.dashboardPassword) }));
 
-app.get("/api/overview", dashboardAuth, (_req, res) => {
+// --- Dashboard data -------------------------------------------------------------
+app.get("/api/overview", viewer, (req, res) => {
   const now = Date.now();
   res.json({
+    admin: isAdmin(req),
     demoMode: env.demoMode,
+    baseUrl: env.baseUrl,
     model: env.model,
     modelReady: hasKey(),
     telegram: telegramReady(),
     email: env.demoMode ? "demo" : env.imap.host ? "imap" : "off",
     chaos,
-    apps: apps.map((a) => ({
+    apps: reg.listApps().map((a) => ({
       id: a.id,
+      type: a.type,
       name: a.name,
       description: a.description,
+      url: a.url.replace("{{BASE_URL}}", env.baseUrl),
       intervalSec: a.intervalSec,
-      monitored: a.id === "demo-shop" || env.monitorExternal,
+      monitored: a.settings.monitor && (a.type === "server" || ((a.url.startsWith("{{BASE_URL}}") || env.monitorExternal) && a.checks.length > 0)),
       checks: (state.checks[a.id] ?? []).slice(-120),
+      heartbeats: a.heartbeats.map(({ name, everyMin, lastAt }) => ({ name, everyMin, lastAt })),
       errors5m: (state.events[a.id] ?? []).filter((e) => e.level === "error" && now - e.at < 300_000).length,
       muted: (state.mutes[a.id] ?? 0) > now,
+      quiet: reg.inQuietHours(a),
+      chat: a.settings.chat,
     })),
-    incidents: state.incidents.slice(-30).reverse(),
-    alerts: state.alerts.slice(-30).reverse(),
-    emails: state.emails.slice(-20).reverse(),
-    conversations: state.conversations.slice(-15).reverse(),
+    incidents: state.incidents.slice(-40).reverse(),
+    alerts: state.alerts.slice(-40).reverse(),
+    emails: state.emails.slice(-30).reverse(),
+    conversations: state.conversations.slice(-20).reverse(),
     demoEmails: env.demoMode ? DEMO_EMAILS.map((e) => e.label) : [],
     status: statusText(now),
   });
 });
 
-app.post("/api/command", dashboardAuth, async (req, res) => {
-  res.json({ reply: await handleCommand(String(req.body?.command ?? "")) });
+app.post("/api/command", viewer, async (req, res) => {
+  const command = String(req.body?.command ?? "");
+  if (/^\/(un)?mute/.test(command) && !isAdmin(req)) return res.json({ reply: "Sign in to mute alerts." });
+  res.json({ reply: await handleCommand(command) });
 });
+
+// --- App registry (owner only) ----------------------------------------------------
+app.get("/api/apps", adminOnly, (_req, res) => res.json({ baseUrl: env.baseUrl, apps: reg.listApps().map(reg.publicView) }));
+app.post("/api/apps", adminOnly, wrap((req, res) => {
+  const { app: a, secret } = reg.createApp(req.body ?? {});
+  res.json({ app: reg.publicView(a), secret });
+}));
+app.patch("/api/apps/:id", adminOnly, wrap((req, res) => res.json({ app: reg.publicView(reg.updateApp(String(req.params.id), req.body ?? {})) })));
+app.post("/api/apps/:id/rotate-secret", adminOnly, wrap((req, res) => res.json({ secret: reg.rotateSecret(String(req.params.id)) })));
+app.post("/api/apps/:id/rotate-public", adminOnly, wrap((req, res) => res.json({ publicKey: reg.rotatePublicKey(String(req.params.id)) })));
+app.delete("/api/apps/:id", adminOnly, wrap((req, res) => {
+  const id = String(req.params.id);
+  if (id === "server") throw new Error("This server cannot be removed; turn its monitoring off instead.");
+  reg.deleteApp(id);
+  for (const i of state.incidents) if (i.appId === id && !i.resolvedAt) i.resolvedAt = Date.now();
+  save();
+  res.json({ ok: true });
+}));
+app.post("/api/apps/:id/heartbeats", adminOnly, wrap((req, res) => res.json({ heartbeat: reg.addHeartbeat(String(req.params.id), String(req.body?.name ?? ""), Number(req.body?.everyMin)) })));
+app.delete("/api/apps/:id/heartbeats/:hb", adminOnly, wrap((req, res) => {
+  reg.removeHeartbeat(String(req.params.id), String(req.params.hb));
+  res.json({ ok: true });
+}));
+app.post("/api/apps/:id/check-now", adminOnly, wrap(async (req, res) => {
+  const a = reg.appById(String(req.params.id));
+  if (!a) throw new Error("App not found");
+  await checkApp(a);
+  res.json({ results: (state.checks[a.id] ?? []).slice(-Math.max(3, a.checks.length)) });
+}));
 
 // --- Demo controls (public demo only) --------------------------------------------
 const demoOnly = (_req: Request, res: Response, next: NextFunction) => (env.demoMode ? next() : res.status(404).end());
@@ -119,8 +200,8 @@ app.post("/api/demo/chaos", demoOnly, async (req, res) => {
   setChaos(mode);
   res.json({ chaos: mode });
   // Check right away instead of waiting for the next tick, so the demo feels live.
-  const shop = appById("demo-shop")!;
-  for (let i = 0; i < 3; i++) await checkApp(shop).catch(() => {});
+  const shop = reg.appById("demo-shop");
+  if (shop) for (let i = 0; i < 3; i++) await checkApp(shop).catch(() => {});
 });
 
 let demoEmailBusy = false;
@@ -152,10 +233,10 @@ function startDigest() {
 }
 
 app.listen(env.port, () => {
-  console.log(`Lookout on ${env.baseUrl} · demo mode ${env.demoMode ? "on" : "off"}`);
+  console.log(`Lookout on ${env.baseUrl} · demo mode ${env.demoMode ? "on" : "off"} · ${reg.listApps().length} apps registered`);
   if (!hasKey()) console.warn("ANTHROPIC_API_KEY not set: triage falls back to rules and chat is offline.");
   if (!telegramReady()) console.warn("Telegram not set up: alerts go to the console and the dashboard.");
-  if (!env.demoMode && !env.dashboardPassword) console.warn("DASHBOARD_PASSWORD not set: the dashboard is locked.");
+  if (!env.dashboardPassword) console.warn("DASHBOARD_PASSWORD not set: nobody can sign in to manage apps.");
   startMonitor();
   if (env.demoMode && env.imap.host) console.warn("Demo mode is on, so the real mailbox is NOT read (the dashboard is public). Set DEMO_MODE=false to use IMAP.");
   else startEmail();

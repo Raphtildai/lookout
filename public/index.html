@@ -4,97 +4,61 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Lookout</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔭</text></svg>" />
-  <link rel="stylesheet" href="/dashboard.css" />
+  <meta name="description" content="One AI agent for all my apps: support chat, monitoring, inbox triage and phone alerts." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><circle cx='16' cy='16' r='7' fill='none' stroke='white' stroke-width='3'/><circle cx='16' cy='16' r='2.5' fill='white'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    document.documentElement.dataset.theme = localStorage.getItem("lookout:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">🔭</span>
-      <div>
-        <h1>Lookout</h1>
-        <p>One AI agent for all my apps</p>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#/overview">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="2.8" fill="currentColor"/></svg></span>
+        <span><b>Lookout</b><small>AI operations for my apps</small></span>
+      </a>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidebar-foot">
+        <div class="conn" id="conn"></div>
+        <div class="who" id="who"></div>
       </div>
-    </div>
-    <div id="overall" class="overall">Loading…</div>
-    <div id="chips" class="chips"></div>
-  </header>
-
-  <section id="kpis" class="kpis" aria-label="Key numbers"></section>
-
-  <section id="demo" class="demo" hidden aria-label="Guided demo">
-    <div class="demo-title"><span class="badge-demo">Live demo</span> Break something and watch Lookout react</div>
-    <ol class="demo-steps">
-      <li>
-        <span class="step-n">1</span>
-        <div>
-          <b>Break the demo shop</b>
-          <div class="btn-row">
-            <button class="btn danger" data-chaos="errors">Break checkout</button>
-            <button class="btn danger soft" data-chaos="slow">Make it slow</button>
-            <button class="btn danger soft" data-chaos="down">Take it down</button>
-            <button class="btn ok" data-chaos="ok">Fix it</button>
-          </div>
-          <small>Shop state: <b id="chaos">ok</b></small>
-        </div>
-      </li>
-      <li>
-        <span class="step-n">2</span>
-        <div><b>Watch the phone</b><small>One alert with Claude's diagnosis. Fixing it sends "Resolved".</small></div>
-      </li>
-      <li>
-        <span class="step-n">3</span>
-        <div>
-          <b>Send an email to the inbox</b>
-          <div class="btn-row" id="demoEmails"></div>
-        </div>
-      </li>
-      <li>
-        <span class="step-n">4</span>
-        <div><b>Talk to the shop's assistant</b><small><a href="/demo-shop/" target="_blank" rel="noopener">Open Kahawa Beans ↗</a> and say you were charged twice.</small></div>
-      </li>
-    </ol>
-  </section>
-
-  <main class="layout">
-    <section class="col-apps" aria-label="Apps">
-      <div class="section-head"><h2>Apps</h2><span id="refreshed" class="muted small"></span></div>
-      <div id="apps"></div>
-    </section>
-
-    <section class="col-feed" aria-label="Activity">
-      <div class="tabs" role="tablist">
-        <button role="tab" data-tab="incidents" class="tab active">Incidents <span class="count" id="c-incidents">0</span></button>
-        <button role="tab" data-tab="emails" class="tab">Inbox <span class="count" id="c-emails">0</span></button>
-        <button role="tab" data-tab="chats" class="tab">Chats <span class="count" id="c-chats">0</span></button>
-      </div>
-      <div id="panel" class="panel" role="tabpanel"></div>
-    </section>
-
-    <aside class="col-phone" aria-label="Phone">
-      <div class="phone">
-        <div class="phone-notch"></div>
-        <div class="phone-head">
-          <span class="bot-avatar">🔭</span>
-          <div><b>Lookout bot</b><small id="tg">bot</small></div>
-        </div>
-        <div id="alerts" class="phone-log"></div>
-        <form id="cmd" class="phone-input">
-          <input placeholder="Message: /status, /digest, /mute all 30…" aria-label="Command" autocomplete="off" />
-          <button aria-label="Send">➤</button>
-        </form>
-        <div class="quick" id="quick">
-          <button data-cmd="/status">/status</button>
-          <button data-cmd="/incidents">/incidents</button>
-          <button data-cmd="/emails">/emails</button>
-          <button data-cmd="/digest">/digest</button>
-        </div>
-      </div>
-      <p class="muted small center">The same messages, buttons and commands as the Telegram bot.</p>
     </aside>
-  </main>
 
-  <div id="toasts" class="toasts" aria-live="polite"></div>
-  <script src="/dashboard.js"></script>
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn only-mobile" id="menuBtn" aria-label="Menu"></button>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="top-actions">
+          <div class="status-pill" id="statusPill"></div>
+          <button class="icon-btn" id="themeBtn" aria-label="Toggle dark mode"></button>
+          <button class="icon-btn bell" id="bellBtn" aria-label="Alerts"><span class="dot-count" id="bellCount" hidden></span></button>
+        </div>
+      </header>
+      <main class="content" id="view" tabindex="-1"></main>
+    </div>
+
+    <aside class="drawer" id="drawer" aria-label="Alerts" aria-hidden="true">
+      <div class="drawer-head">
+        <div class="bot"><span class="bot-avatar"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="2.8" fill="currentColor"/></svg></span>
+          <div><b>Lookout bot</b><small id="botState"></small></div></div>
+        <button class="icon-btn" id="drawerClose" aria-label="Close alerts"></button>
+      </div>
+      <div class="chat-log" id="alerts"></div>
+      <div class="quick" id="quick"></div>
+      <form class="chat-input" id="cmd">
+        <input placeholder="Message the bot: /status, /digest…" aria-label="Command" autocomplete="off" />
+        <button aria-label="Send" id="sendBtn"></button>
+      </form>
+    </aside>
+  </div>
+
+  <div class="modal-root" id="modal"></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>
