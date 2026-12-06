@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kahawa Beans · demo shop</title>
+  <style>
+    body { margin: 0; font-family: Georgia, serif; background: #f5efe6; color: #2b1d12; }
+    .bar { background: #fff3cd; font: 13px system-ui, sans-serif; padding: 8px 16px; text-align: center; }
+    header { padding: 40px 20px 10px; text-align: center; }
+    h1 { font-size: 40px; margin: 0; }
+    p.lead { font-size: 18px; color: #6b5442; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; max-width: 900px; margin: 30px auto; padding: 0 20px; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    .card h3 { margin: 0 0 4px; }
+    button { font: 15px system-ui, sans-serif; background: #6f4e37; color: #fff; border: 0; padding: 10px 16px; border-radius: 8px; cursor: pointer; margin-top: 10px; }
+    #msg { text-align: center; font: 15px system-ui, sans-serif; min-height: 24px; }
+  </style>
+</head>
+<body>
+  <div class="bar">Fictional shop for the Lookout demo. Nothing is sold. <a href="/">Open the Lookout dashboard</a></div>
+  <header><h1>☕ Kahawa Beans</h1><p class="lead">Kenyan coffee, roasted in Budapest.</p></header>
+  <div class="grid">
+    <div class="card"><h3>House blend</h3><p>250 g · EUR 9.50</p><button data-item="house">Buy</button></div>
+    <div class="card"><h3>Kenyan AA</h3><p>250 g · EUR 13.00</p><button data-item="aa">Buy</button></div>
+    <div class="card"><h3>Decaf</h3><p>250 g · EUR 10.00</p><button data-item="decaf">Buy</button></div>
+  </div>
+  <p id="msg"></p>
+  <script>
+    document.querySelectorAll("button[data-item]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const msg = document.getElementById("msg");
+        msg.textContent = "Processing…";
+        try {
+          const r = await fetch("/demo-shop/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: [b.dataset.item] }) });
+          const j = await r.json().catch(() => ({}));
+          msg.textContent = r.ok ? `Order ${j.order} placed (not really, it's a demo).` : j.error || `Error ${r.status}`;
+        } catch { msg.textContent = "Could not reach the shop."; }
+      }),
+    );
+  </script>
+  <script src="/widget.js" data-app="demo-shop" data-title="Kahawa Beans support" async></script>
+</body>
+</html>

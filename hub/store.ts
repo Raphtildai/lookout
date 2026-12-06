@@ -1,0 +1,143 @@
+import fs from "node:fs";
+import path from "node:path";
+import { env } from "./config.js";
+
+export interface CheckResult {
+  at: number;
+  check: string;
+  ok: boolean;
+  status: number | null;
+  ms: number | null;
+  detail: string;
+}
+
+export interface AppEvent {
+  at: number;
+  level: "error" | "warning" | "info";
+  message: string;
+  context?: string;
+}
+
+export interface Triage {
+  severity: "critical" | "major" | "minor";
+  title: string;
+  likely_cause: string;
+  user_impact: string;
+  first_steps: string[];
+  confidence: "low" | "medium" | "high";
+  by: "model" | "rules";
+}
+
+export interface Incident {
+  id: string;
+  appId: string;
+  kind: "down" | "slow" | "errors" | "cert" | "handoff";
+  openedAt: number;
+  updatedAt: number;
+  resolvedAt: number | null;
+  signal: string;
+  triage: Triage | null;
+  alerts: number;
+  lastAlertAt: number | null;
+}
+
+export interface EmailItem {
+  id: string;
+  uid: number | null;
+  receivedAt: number;
+  from: string;
+  subject: string;
+  snippet: string;
+  appId: string | null;
+  category: string;
+  urgency: "urgent" | "normal" | "low";
+  summary: string;
+  needsReply: boolean;
+  replyDraft: string | null;
+  suspicious: boolean;
+  suspiciousReason: string | null;
+  alerted: boolean;
+  by: "model" | "rules";
+}
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  text: string;
+  at: number;
+}
+
+export interface Conversation {
+  id: string;
+  appId: string;
+  startedAt: number;
+  turns: ChatTurn[];
+  escalated: boolean;
+}
+
+export interface AlertLog {
+  at: number;
+  text: string;
+  delivered: "telegram" | "console";
+}
+
+export interface State {
+  checks: Record<string, CheckResult[]>; // key: appId
+  events: Record<string, AppEvent[]>;
+  incidents: Incident[];
+  emails: EmailItem[];
+  conversations: Conversation[];
+  alerts: AlertLog[];
+  mutes: Record<string, number>; // appId or "*" -> muted until (ms)
+  imapLastUid: number;
+  lastDigestDay: string | null;
+}
+
+const empty = (): State => ({
+  checks: {},
+  events: {},
+  incidents: [],
+  emails: [],
+  conversations: [],
+  alerts: [],
+  mutes: {},
+  imapLastUid: 0,
+  lastDigestDay: null,
+});
+
+function load(): State {
+  try {
+    return { ...empty(), ...JSON.parse(fs.readFileSync(env.dataFile, "utf8")) };
+  } catch {
+    return empty();
+  }
+}
+
+export const state: State = load();
+
+let timer: NodeJS.Timeout | null = null;
+/** Debounced write to disk. Small JSON is plenty for one person's apps. */
+export function save() {
+  if (timer) return;
+  timer = setTimeout(() => {
+    timer = null;
+    trim();
+    fs.mkdirSync(path.dirname(env.dataFile), { recursive: true });
+    fs.writeFileSync(env.dataFile + ".tmp", JSON.stringify(state));
+    fs.renameSync(env.dataFile + ".tmp", env.dataFile);
+  }, 500);
+}
+
+function trim() {
+  for (const k of Object.keys(state.checks)) state.checks[k] = state.checks[k].slice(-300);
+  for (const k of Object.keys(state.events)) state.events[k] = state.events[k].slice(-300);
+  state.incidents = state.incidents.slice(-200);
+  state.emails = state.emails.slice(-300);
+  state.conversations = state.conversations.slice(-200);
+  state.alerts = state.alerts.slice(-300);
+}
+
+export const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+export function isMuted(appId: string, now = Date.now()) {
+  return (state.mutes[appId] ?? 0) > now || (state.mutes["*"] ?? 0) > now;
+}

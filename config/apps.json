@@ -1,0 +1,118 @@
+{
+  "apps": [
+    {
+      "id": "demo-shop",
+      "name": "Kahawa Beans (demo shop)",
+      "description": "A small demo coffee shop built to be broken on purpose during the demo.",
+      "knowledge": "knowledge/demo-shop.md",
+      "chat": true,
+      "allowedOrigins": [],
+      "intervalSec": 15,
+      "checks": [
+        {
+          "type": "http",
+          "name": "health",
+          "url": "{{BASE_URL}}/demo-shop/api/health",
+          "expectStatus": 200,
+          "maxMs": 1500
+        },
+        {
+          "type": "http",
+          "name": "checkout",
+          "url": "{{BASE_URL}}/demo-shop/api/checkout/ping",
+          "expectStatus": 200,
+          "maxMs": 2000
+        }
+      ],
+      "errorThreshold": 3
+    },
+    {
+      "id": "portfolio",
+      "name": "Portfolio (raphael.tildaitech.com)",
+      "description": "Raphael's portfolio, blog, resume and job-search tools.",
+      "knowledge": "knowledge/portfolio.md",
+      "chat": true,
+      "allowedOrigins": [
+        "https://raphael.tildaitech.com"
+      ],
+      "intervalSec": 120,
+      "checks": [
+        {
+          "type": "http",
+          "name": "site",
+          "url": "https://raphael.tildaitech.com",
+          "expectStatus": 200,
+          "maxMs": 4000
+        },
+        {
+          "type": "tls",
+          "name": "certificate",
+          "host": "raphael.tildaitech.com",
+          "warnDays": 14
+        }
+      ],
+      "errorThreshold": 5
+    },
+    {
+      "id": "securegate",
+      "name": "SecureGate",
+      "description": "Perimeter access control: gate passes, visitor approvals, vehicle photo verification, audit trail.",
+      "knowledge": "knowledge/securegate.md",
+      "chat": true,
+      "allowedOrigins": [
+        "https://securegate.tildaitech.com"
+      ],
+      "intervalSec": 120,
+      "checks": [
+        {
+          "type": "http",
+          "name": "site",
+          "url": "https://securegate.tildaitech.com",
+          "expectStatus": 200,
+          "maxMs": 4000
+        },
+        {
+          "type": "http",
+          "name": "login page",
+          "url": "https://securegate.tildaitech.com/login",
+          "expectStatus": 200,
+          "maxMs": 4000
+        },
+        {
+          "type": "tls",
+          "name": "certificate",
+          "host": "securegate.tildaitech.com",
+          "warnDays": 14
+        }
+      ],
+      "errorThreshold": 5
+    },
+    {
+      "id": "wifi",
+      "name": "WiFi Billing",
+      "description": "Hotspot WiFi billing: customers buy time packages with M-Pesa and connect through MikroTik routers.",
+      "knowledge": "knowledge/wifi.md",
+      "chat": true,
+      "allowedOrigins": [
+        "https://wifi.tildaitech.com"
+      ],
+      "intervalSec": 120,
+      "checks": [
+        {
+          "type": "http",
+          "name": "site",
+          "url": "https://wifi.tildaitech.com",
+          "expectStatus": 200,
+          "maxMs": 4000
+        },
+        {
+          "type": "tls",
+          "name": "certificate",
+          "host": "wifi.tildaitech.com",
+          "warnDays": 14
+        }
+      ],
+      "errorThreshold": 3
+    }
+  ]
+}

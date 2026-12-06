@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lookout</title>
+  <link rel="stylesheet" href="/dashboard.css" />
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>🔭 Lookout</h1>
+      <p class="sub">One AI agent for all my apps: it answers their users, watches them, sorts my inbox, and messages my phone when something needs me.</p>
+    </div>
+    <div id="chips" class="chips"></div>
+  </header>
+
+  <main class="grid">
+    <section class="col">
+      <h2>Apps</h2>
+      <div id="apps"></div>
+
+      <div id="demo" class="card demo" hidden>
+        <h2>Try it</h2>
+        <p class="muted">Break the demo shop and watch the alert arrive in the phone panel. Recovery is detected the same way.</p>
+        <div class="row">
+          <button data-chaos="down">Take it down</button>
+          <button data-chaos="slow">Make it slow</button>
+          <button data-chaos="errors">Break checkout</button>
+          <button data-chaos="ok" class="ghost">Fix it</button>
+        </div>
+        <p class="muted small">Demo shop state: <b id="chaos">ok</b> · <a href="/demo-shop/" target="_blank">open the shop and its chat ↗</a></p>
+        <h3>Send an email to the inbox</h3>
+        <div class="row" id="demoEmails"></div>
+      </div>
+    </section>
+
+    <section class="col">
+      <h2>Incidents</h2>
+      <div id="incidents"></div>
+      <h2>Inbox triage</h2>
+      <div id="emails"></div>
+      <h2>Chats</h2>
+      <div id="chats"></div>
+    </section>
+
+    <section class="col phone-col">
+      <div class="phone">
+        <div class="phone-head">Lookout bot <small id="tg"></small></div>
+        <div id="alerts" class="phone-log"></div>
+        <form id="cmd" class="phone-input">
+          <input placeholder="/status, /incidents, /digest, /mute all 30…" aria-label="Command" />
+          <button>Send</button>
+        </form>
+      </div>
+      <p class="muted small center">The same messages and commands as the Telegram bot.</p>
+    </section>
+  </main>
+
+  <script src="/dashboard.js"></script>
+</body>
+</html>

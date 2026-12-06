@@ -1,0 +1,15 @@
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    // Tests run on the rule-based paths only: no model, no Telegram, no network.
+    env: {
+      ANTHROPIC_API_KEY: "",
+      TELEGRAM_BOT_TOKEN: "",
+      DATA_FILE: "/tmp/lookout-test-state.json",
+      IMAP_HOST: "",
+      DEMO_MODE: "true",
+    },
+    fileParallelism: false,
+  },
+});
