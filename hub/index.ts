@@ -17,7 +17,8 @@ import { notify, startBot, telegramReady } from "./telegram.js";
 reg.loadRegistry();
 
 const app = express();
-app.set("trust proxy", true);
+// Only the local reverse proxy (cPanel/Passenger) may set X-Forwarded-For; otherwise anyone could fake their IP and dodge the rate limits.
+app.set("trust proxy", "loopback");
 app.use(express.json({ limit: "128kb" }));
 
 const wrap = (fn: (req: Request, res: Response) => unknown) => async (req: Request, res: Response) => {
@@ -194,7 +195,19 @@ app.post("/api/apps/:id/check-now", adminOnly, wrap(async (req, res) => {
 // --- Demo controls (public demo only) --------------------------------------------
 const demoOnly = (_req: Request, res: Response, next: NextFunction) => (env.demoMode ? next() : res.status(404).end());
 
-app.post("/api/demo/chaos", demoOnly, async (req, res) => {
+// Each demo action can call the model, so a public visitor gets a small hourly budget.
+const demoHits = new Map<string, number[]>();
+function demoBudget(req: Request, res: Response, next: NextFunction) {
+  const ip = req.ip ?? "?";
+  const now = Date.now();
+  const recent = (demoHits.get(ip) ?? []).filter((t) => now - t < 3600_000);
+  if (recent.length >= 30 && !isAdmin(req)) return res.status(429).json({ error: "Demo limit reached for this hour. Please try again later." });
+  recent.push(now);
+  demoHits.set(ip, recent);
+  next();
+}
+
+app.post("/api/demo/chaos", demoOnly, demoBudget, async (req, res) => {
   const mode = req.body?.mode as Chaos;
   if (!["ok", "down", "slow", "errors"].includes(mode)) return res.status(400).end();
   setChaos(mode);
@@ -205,7 +218,7 @@ app.post("/api/demo/chaos", demoOnly, async (req, res) => {
 });
 
 let demoEmailBusy = false;
-app.post("/api/demo/email", demoOnly, async (req, res) => {
+app.post("/api/demo/email", demoOnly, demoBudget, async (req, res) => {
   const e = DEMO_EMAILS[Number(req.body?.index)];
   if (!e) return res.status(400).end();
   if (demoEmailBusy) return res.status(429).json({ error: "One at a time" });
