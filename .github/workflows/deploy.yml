@@ -1,0 +1,24 @@
+# Bundle the hub in CI and publish it to the `deploy` branch on every push to main.
+# The cPanel server pulls that branch every few minutes (server/pull-deploy.sh in
+# Raphtildai/deploy-workflows) into ~/lookout, the Node.js app's root, and restarts it.
+#
+# What the branch holds: app.cjs (the hub and all its packages in one file, so the server
+# needs no npm install), public/, knowledge/, config/.
+# What stays on the server only: .env (keys and passwords) and data/ (registered apps,
+# state). An update never touches them, so no secrets are stored in GitHub.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    permissions:
+      contents: write   # to push the deploy branch
+    uses: Raphtildai/deploy-workflows/.github/workflows/build-branch.yml@main
+    with:
+      node_version: "20"
+      build_command: npm ci && npm test && npm run bundle
+      local_dir: release

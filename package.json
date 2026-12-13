@@ -8,7 +8,8 @@
     "start": "tsx hub/index.ts",
     "dev": "tsx watch hub/index.ts",
     "typecheck": "tsc",
-    "eval": "tsx eval/run.ts"
+    "eval": "tsx eval/run.ts",
+    "bundle": "rm -rf release && esbuild hub/index.ts --bundle --platform=node --format=cjs --target=node20 --outfile=release/app.cjs --log-level=warning && cp -r public knowledge config release/"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +28,7 @@
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.11",
     "concurrently": "^9.2.5",
+    "esbuild": "0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"

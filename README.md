@@ -56,6 +56,17 @@ curl -X POST https://YOUR-HUB/api/events \
 
 **Why only the hub has a model key.** Apps never call Claude. They send events and chat messages to the hub with their Lookout keys, and the hub calls Claude with the single `ANTHROPIC_API_KEY`. A leaked app key can be rotated without touching the others, and it can never spend on the model beyond that app's daily chat budget.
 
+## Deploying (cPanel)
+
+Every push to `main` runs the tests, bundles the hub (`npm run bundle`: `app.cjs` with all its
+packages, plus `public/`, `knowledge/`, `config/`) and publishes it to the `deploy` branch. The
+server pulls that branch every few minutes with
+[pull-deploy](https://github.com/Raphtildai/deploy-workflows#pull-deploy-the-host-cannot-be-reached-from-github)
+into the Node.js app's root and restarts it. The server needs no `npm install`.
+
+Keys and passwords live only in the app root's `.env` on the server, and registered apps and
+state in its `data/`; an update never touches either.
+
 ## Tests and evals
 
 - `npm test`: registry keys and settings, heartbeats, quiet hours, monitor rules, de-duplication, recovery, muting, owner commands, injection screening, email alert rules. No network or model.
