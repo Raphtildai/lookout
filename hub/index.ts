@@ -1,3 +1,4 @@
+import "./early.js";
 import express, { type NextFunction, type Request, type Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,6 +15,7 @@ import { checkApp, startMonitor } from "./monitor.js";
 import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
 import { notify, startBot, telegramReady } from "./telegram.js";
+import { claimSingleInstance } from "./singleton.js";
 
 reg.loadRegistry();
 
@@ -279,6 +281,7 @@ function startDigest() {
 }
 
 app.listen(env.port, () => {
+  claimSingleInstance(save);
   console.log(`Lookout on ${env.baseUrl} · demo mode ${env.demoMode ? "on" : "off"} · ${reg.listApps().length} apps registered`);
   if (!hasKey()) console.warn("No model set up (FREE_LLM_API_KEY or ANTHROPIC_API_KEY): triage falls back to rules and chat is offline.");
   else console.log(`AI: free model ${freeReady() ? env.free.map((f) => f.model).join(" → ") : "off"} · Claude fallback ${claudeReady() ? `${env.model}, max ${env.claudeDailyLimit} calls/day` : "off"}`);
