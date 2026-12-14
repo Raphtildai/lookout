@@ -13,7 +13,7 @@ const { chat } = await import("./chat.js");
 const llm = await import("./llm.js");
 const { state } = await import("./store.js");
 const { htmlToText, pickPages } = await import("./site.js");
-const { looksUnsure } = await import("./chat.js");
+const { looksUnsure, contactFrom } = await import("./chat.js");
 
 beforeAll(() => loadRegistry());
 afterEach(() => {
@@ -162,5 +162,54 @@ describe("visitor questions for the owner", () => {
     const conv = state.conversations.find((c) => c.id === "conv-lead-1")!;
     expect(conv.handoff).toMatchObject({ reason: "Business enquiry", summary: "Wants a quote for a website", contact: "ann@example.com", urgency: "normal" });
     expect(conv.turns.at(-1)).toMatchObject({ role: "assistant", unsure: true });
+  });
+
+  const escalateCall = (contact: string | null) =>
+    reply({
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [
+              {
+                id: "e1",
+                type: "function",
+                function: { name: "escalate_to_owner", arguments: JSON.stringify({ reason: "Wants to hire", summary: "Job offer", contact, urgency: "normal" }) },
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+  it("does not hand over without a contact the visitor typed, and ignores one the model made up", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(escalateCall("made.up@example.com"))
+      .mockResolvedValueOnce(reply({ choices: [{ message: { content: "Could you share an email so he can reply?" } }] }));
+    vi.stubGlobal("fetch", fetch);
+    const out = await chat("demo-shop", "conv-nocontact", "I'd like to offer Raphael a job");
+    expect(out.escalated).toBe(false);
+    const toolResult = JSON.parse((fetch.mock.calls[1] as [string, RequestInit])[1].body as string).messages.at(-1);
+    expect(JSON.parse(toolResult.content)).toMatchObject({ sent: false });
+    expect(state.conversations.find((c) => c.id === "conv-nocontact")!.handoff).toBeUndefined();
+  });
+
+  it("hands over without a contact only when the visitor declines", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(escalateCall("none"))
+      .mockResolvedValueOnce(reply({ choices: [{ message: { content: "Sent. He has no way to reply, so check back here." } }] }));
+    vi.stubGlobal("fetch", fetch);
+    const out = await chat("demo-shop", "conv-declined", "Just send it, I don't want to give my email");
+    expect(out.escalated).toBe(true);
+    expect(state.conversations.find((c) => c.id === "conv-declined")!.handoff?.contact).toBeNull();
+  });
+
+  it("finds the contact in the visitor's own messages", () => {
+    const conv = (texts: string[]) => ({ id: "x", appId: "a", startedAt: 0, escalated: false, turns: texts.map((text) => ({ role: "user" as const, text, at: 0 })) });
+    expect(contactFrom(conv(["hi", "mail me at ann.b+jobs@mail.co.ke please"]))).toBe("ann.b+jobs@mail.co.ke");
+    expect(contactFrom(conv(["call +36 20 579 9066"]))).toBe("+36 20 579 9066");
+    expect(contactFrom(conv(["timeline from 2018 to 2026?"]))).toBeNull();
   });
 });
