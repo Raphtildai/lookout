@@ -9,7 +9,7 @@ import { chaos, demoShop, setChaos, type Chaos } from "./demo-shop.js";
 import { DEMO_EMAILS, processEmail, startEmail } from "./email.js";
 import { resolve } from "./incidents.js";
 import { aiStatus, claudeReady, freeReady, hasKey } from "./llm.js";
-import { siteText } from "./site.js";
+import { refreshSite, sitePages, siteStatus } from "./site.js";
 import { checkApp, startMonitor } from "./monitor.js";
 import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
@@ -55,6 +55,30 @@ app.post("/api/events", (req, res) => {
   if (!a) return res.status(401).json({ error: "Unknown or rotated secret key" });
   recordEvent(a.id, req.body);
   res.json({ ok: true });
+});
+
+// --- The app's own back office (secret key, server to server) ---------------------
+// Lets an app's admin, through its own server, see what visitors asked the chat and
+// who was handed over, and make the assistant re-read the website after publishing.
+const appFromSecret = (req: Request) => reg.appBySecret(String(req.get("x-lookout-key") ?? ""));
+
+app.get("/api/app/conversations", (req, res) => {
+  const a = appFromSecret(req);
+  if (!a) return res.status(401).json({ error: "Unknown or rotated secret key" });
+  const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
+  const since = Date.now() - days * 86_400_000;
+  const conversations = state.conversations
+    .filter((c) => c.appId === a.id && (c.turns.at(-1)?.at ?? c.startedAt) >= since)
+    .sort((x, y) => (y.turns.at(-1)?.at ?? y.startedAt) - (x.turns.at(-1)?.at ?? x.startedAt))
+    .slice(0, 500)
+    .map((c) => ({ id: c.id, startedAt: c.startedAt, escalated: c.escalated, handoff: c.handoff ?? null, turns: c.turns }));
+  res.json({ app: { id: a.id, name: a.name }, site: siteStatus(a), conversations });
+});
+
+app.post("/api/app/site/refresh", async (req, res) => {
+  const a = appFromSecret(req);
+  if (!a) return res.status(401).json({ error: "Unknown or rotated secret key" });
+  res.json({ site: await refreshSite(a) });
 });
 
 const heartbeat = (req: Request, res: Response) => {
@@ -187,6 +211,11 @@ app.delete("/api/apps/:id/heartbeats/:hb", adminOnly, wrap((req, res) => {
   reg.removeHeartbeat(String(req.params.id), String(req.params.hb));
   res.json({ ok: true });
 }));
+app.post("/api/apps/:id/reread-site", adminOnly, wrap(async (req, res) => {
+  const a = reg.appById(String(req.params.id));
+  if (!a) return res.status(404).json({ error: "No such app" });
+  res.json({ site: await refreshSite(a) });
+}));
 app.post("/api/apps/:id/check-now", adminOnly, wrap(async (req, res) => {
   const a = reg.appById(String(req.params.id));
   if (!a) throw new Error("App not found");
@@ -254,7 +283,7 @@ app.listen(env.port, () => {
   if (!hasKey()) console.warn("No model set up (FREE_LLM_API_KEY or ANTHROPIC_API_KEY): triage falls back to rules and chat is offline.");
   else console.log(`AI: free model ${freeReady() ? env.free.map((f) => f.model).join(" → ") : "off"} · Claude fallback ${claudeReady() ? `${env.model}, max ${env.claudeDailyLimit} calls/day` : "off"}`);
   // Read each chat-enabled site once at startup, so the first visitor does not wait.
-  for (const a of reg.listApps()) if (a.settings.chat) void siteText(a);
+  for (const a of reg.listApps()) if (a.settings.chat) void sitePages(a);
   if (!telegramReady()) console.warn("Telegram not set up: alerts go to the console and the dashboard.");
   if (!env.dashboardPassword) console.warn("DASHBOARD_PASSWORD not set: nobody can sign in to manage apps.");
   startMonitor();

@@ -12,7 +12,8 @@ const { loadRegistry } = await import("./registry.js");
 const { chat } = await import("./chat.js");
 const llm = await import("./llm.js");
 const { state } = await import("./store.js");
-const { htmlToText } = await import("./site.js");
+const { htmlToText, pickPages } = await import("./site.js");
+const { looksUnsure } = await import("./chat.js");
 
 beforeAll(() => loadRegistry());
 afterEach(() => {
@@ -104,5 +105,62 @@ describe("website reading", () => {
     expect(page.text).not.toContain("var x");
     expect(page.text).not.toContain("© 2026");
     expect(page.links).toEqual(["/menu", "/about"]);
+  });
+
+  const pages = [
+    { url: "https://me.example", title: "Home", text: "Software developer. Projects and blog." },
+    { url: "https://me.example/blog/drones", title: "Drones post", text: "Flying drones over Budapest." },
+    { url: "https://me.example/about", title: "About", text: "Education: BSc Computer Science 2023. MSc at ELTE since 2024." },
+  ];
+
+  it("sends the home page plus the pages that match the question", () => {
+    const text = pickPages(pages, "What is his education timeline?");
+    expect(text.indexOf("Home")).toBeLessThan(text.indexOf("About"));
+    expect(text.indexOf("About")).toBeLessThan(text.indexOf("Drones post"));
+    expect(text).toContain("MSc at ELTE");
+  });
+
+  it("keeps the site's order when nothing matches", () => {
+    const text = pickPages(pages, "hello");
+    expect(text.indexOf("Home")).toBeLessThan(text.indexOf("Drones post"));
+    expect(pickPages([], "anything")).toBe("");
+  });
+});
+
+describe("visitor questions for the owner", () => {
+  it("flags replies that did not answer", () => {
+    expect(looksUnsure("I don't have that detail, but I can pass your question to Raphael.")).toBe(true);
+    expect(looksUnsure("The assistant is busy right now. Please use the contact page and the owner will get back to you.")).toBe(true);
+    expect(looksUnsure("He finished his BSc in 2023 and started an MSc at ELTE in 2024.")).toBe(false);
+  });
+
+  it("keeps the handoff details and flags unanswered replies on the conversation", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        reply({
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: "h1",
+                    type: "function",
+                    function: { name: "escalate_to_owner", arguments: JSON.stringify({ reason: "Business enquiry", summary: "Wants a quote for a website", contact: "ann@example.com", urgency: "normal" }) },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(reply({ choices: [{ message: { content: "I don't have pricing details, so I passed your message to the owner." } }] }));
+    vi.stubGlobal("fetch", fetch);
+    const out = await chat("demo-shop", "conv-lead-1", "How much for a website? ann@example.com");
+    expect(out.escalated).toBe(true);
+    const conv = state.conversations.find((c) => c.id === "conv-lead-1")!;
+    expect(conv.handoff).toMatchObject({ reason: "Business enquiry", summary: "Wants a quote for a website", contact: "ann@example.com", urgency: "normal" });
+    expect(conv.turns.at(-1)).toMatchObject({ role: "assistant", unsure: true });
   });
 });

@@ -23,7 +23,8 @@ export const env = {
     })
     .filter((f) => f.apiKey && f.baseUrl && f.model),
   /** Pages of each app's website read for the chat assistant. 0 turns website reading off. */
-  sitePages: Number(process.env.SITE_PAGES ?? 12),
+  sitePages: Number(process.env.SITE_PAGES ?? 80),
+  siteRefreshMin: Math.max(5, Number(process.env.SITE_REFRESH_MIN ?? 60)),
   /** Public demo: fictional mailbox, read-only dashboard for visitors, demo controls on. */
   demoMode: process.env.DEMO_MODE !== "false",
   /** Signs you in to manage apps and keys (and to see anything when demo mode is off). */

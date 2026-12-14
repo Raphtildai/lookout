@@ -68,6 +68,16 @@ export interface ChatTurn {
   role: "user" | "assistant";
   text: string;
   at: number;
+  /** Assistant turns only: the reply reads as "I don't know" or "the assistant is busy". */
+  unsure?: boolean;
+}
+
+export interface Handoff {
+  reason: string;
+  summary: string;
+  contact: string | null;
+  urgency: "normal" | "urgent";
+  at: number;
 }
 
 export interface Conversation {
@@ -76,6 +86,8 @@ export interface Conversation {
   startedAt: number;
   turns: ChatTurn[];
   escalated: boolean;
+  /** Set when the assistant passed the conversation to the owner. */
+  handoff?: Handoff;
 }
 
 export interface AlertLog {
@@ -140,7 +152,7 @@ function trim() {
   for (const k of Object.keys(state.events)) state.events[k] = state.events[k].slice(-300);
   state.incidents = state.incidents.slice(-200);
   state.emails = state.emails.slice(-300);
-  state.conversations = state.conversations.slice(-200);
+  state.conversations = state.conversations.slice(-600);
   state.alerts = state.alerts.slice(-300);
 }
 
