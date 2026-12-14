@@ -69,6 +69,8 @@ const blockedUntil = new Map<string, number>();
 const ready = () => env.free.filter((f) => Date.now() >= (blockedUntil.get(f.name) ?? 0));
 /** At least one free model is configured and not resting. */
 export const freeAvailable = () => ready().length > 0;
+/** Tests only: wake every free model. */
+export const resetFreeRests = () => blockedUntil.clear();
 
 export class FreeUnavailable extends Error {}
 
@@ -118,7 +120,13 @@ async function callFree(f: (typeof env.free)[number], body: FreeBody) {
     rest(Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : 60);
     throw new FreeUnavailable(`${f.model} ${res.status === 429 ? "rate limited" : `error ${res.status}`}`);
   }
-  if (!res.ok) throw new Error(`${f.model} error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) {
+    // Bad key, retired model or a malformed request: a setup problem. Rest it longer and let the next one answer.
+    const detail = (await res.text()).slice(0, 300);
+    console.error(`${f.name} (${f.model}) error ${res.status}, check its settings in .env: ${detail}`);
+    rest(600);
+    throw new FreeUnavailable(`${f.model} error ${res.status}`);
+  }
   const json = (await res.json()) as { choices?: { message?: { content: string | null; tool_calls?: FreeToolCall[] } }[] };
   const msg = json.choices?.[0]?.message;
   if (!msg) throw new Error(`${f.model} returned no message`);

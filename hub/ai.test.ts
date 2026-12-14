@@ -17,6 +17,7 @@ const { htmlToText } = await import("./site.js");
 beforeAll(() => loadRegistry());
 afterEach(() => {
   vi.unstubAllGlobals();
+  llm.resetFreeRests();
   process.env.ANTHROPIC_API_KEY = "";
 });
 
@@ -62,6 +63,13 @@ describe("free model first, Claude capped", () => {
     expect(fetch.mock.calls.map((c) => String(c[0]).startsWith("https://backup.example"))).toEqual([false, true, true]);
   });
 
+  it("skips a free model whose setup is wrong (retired model, bad key) and uses the next", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.startsWith("https://backup.example") ? reply({ choices: [{ message: { content: "Backup here." } }] }) : reply({ error: { message: "model not found" } }, 404),
+    ));
+    expect((await chat("demo-shop", "conv-free-5", "Hi")).reply).toBe("Backup here.");
+  });
+
   it("when every free model is rate limited and Claude is off, says busy and rests them", async () => {
     const fetch = vi.fn(async () => reply({ error: "rate limit" }, 429, { "retry-after": "30" }));
     vi.stubGlobal("fetch", fetch);
@@ -69,7 +77,7 @@ describe("free model first, Claude capped", () => {
     expect(out.reply).toMatch(/busy/);
     expect(llm.freeAvailable()).toBe(false);
     await chat("demo-shop", "conv-free-4", "Hello again?");
-    expect(fetch).toHaveBeenCalledTimes(1); // the first was already resting; the backup is tried once, then rests too
+    expect(fetch).toHaveBeenCalledTimes(2); // each tried once, then both rest instead of being retried
   });
 
   it("caps Claude calls per day", () => {
