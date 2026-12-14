@@ -95,6 +95,8 @@ export interface State {
   mutes: Record<string, number>; // appId or "*" -> muted until (ms)
   imapLastUid: number;
   lastDigestDay: string | null;
+  /** Model calls today, so the Claude cap survives restarts. */
+  aiUsage: { day: string; free: number; claude: number };
 }
 
 const empty = (): State => ({
@@ -107,6 +109,7 @@ const empty = (): State => ({
   mutes: {},
   imapLastUid: 0,
   lastDigestDay: null,
+  aiUsage: { day: "", free: 0, claude: 0 },
 });
 
 function load(): State {

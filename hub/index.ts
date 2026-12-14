@@ -8,7 +8,8 @@ import { env } from "./config.js";
 import { chaos, demoShop, setChaos, type Chaos } from "./demo-shop.js";
 import { DEMO_EMAILS, processEmail, startEmail } from "./email.js";
 import { resolve } from "./incidents.js";
-import { hasKey } from "./llm.js";
+import { aiStatus, claudeReady, freeReady, hasKey } from "./llm.js";
+import { siteText } from "./site.js";
 import { checkApp, startMonitor } from "./monitor.js";
 import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
@@ -130,6 +131,7 @@ app.get("/api/overview", viewer, (req, res) => {
     baseUrl: env.baseUrl,
     model: env.model,
     modelReady: hasKey(),
+    ai: aiStatus(),
     telegram: telegramReady(),
     email: env.demoMode ? "demo" : env.imap.host ? "imap" : "off",
     chaos,
@@ -249,7 +251,10 @@ function startDigest() {
 
 app.listen(env.port, () => {
   console.log(`Lookout on ${env.baseUrl} · demo mode ${env.demoMode ? "on" : "off"} · ${reg.listApps().length} apps registered`);
-  if (!hasKey()) console.warn("ANTHROPIC_API_KEY not set: triage falls back to rules and chat is offline.");
+  if (!hasKey()) console.warn("No model set up (FREE_LLM_API_KEY or ANTHROPIC_API_KEY): triage falls back to rules and chat is offline.");
+  else console.log(`AI: free model ${freeReady() ? env.free.model : "off"} · Claude fallback ${claudeReady() ? `${env.model}, max ${env.claudeDailyLimit} calls/day` : "off"}`);
+  // Read each chat-enabled site once at startup, so the first visitor does not wait.
+  for (const a of reg.listApps()) if (a.settings.chat) void siteText(a);
   if (!telegramReady()) console.warn("Telegram not set up: alerts go to the console and the dashboard.");
   if (!env.dashboardPassword) console.warn("DASHBOARD_PASSWORD not set: nobody can sign in to manage apps.");
   startMonitor();

@@ -190,7 +190,16 @@ function chrome() {
 
   $("#conn").innerHTML = d
     ? [
-        [d.modelReady, `Claude · ${d.modelReady ? "ready" : "no key"}`, d.modelReady ? "Diagnoses, chat and triage on" : "Rule-based alerts only; chat offline"],
+        [
+          d.modelReady,
+          !d.modelReady ? "AI · no key" : d.ai?.free ? `AI · free${d.ai.free.coolingDown ? " (resting)" : ""}` : "AI · Claude",
+          !d.modelReady
+            ? "Rule-based alerts only; chat offline"
+            : [
+                d.ai?.free && `Free model ${d.ai.free.model}: ${d.ai.free.usedToday} calls today`,
+                d.ai?.claude && `Claude fallback ${d.ai.claude.model}: ${d.ai.claude.usedToday}/${d.ai.claude.dailyLimit} today`,
+              ].filter(Boolean).join(" · "),
+        ],
         [d.telegram, d.telegram ? "Telegram connected" : "Telegram not set up", "Alerts go to the owner's phone"],
         [d.email !== "off", d.email === "imap" ? "Mailbox connected" : d.email === "demo" ? "Demo mailbox" : "Mailbox off", "Inbox triage"],
       ].map(([on, t, title]) => `<div title="${esc(title)}"><span class="led ${on ? "on" : ""}"></span>${esc(t)}</div>`).join("")

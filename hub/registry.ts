@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { env } from "./config.js";
+import { forgetSite } from "./site.js";
 
 /**
  * Registered apps, like projects in an analytics tool. Each app gets:
@@ -167,6 +168,7 @@ export function updateApp(id: string, patch: AppPatch): AppConfig {
   if (patch.url !== undefined) {
     const u = String(patch.url).trim();
     if (u && !/^https?:\/\/[^\s/]+/.test(u) && !u.startsWith("{{BASE_URL}}")) throw new Error("The URL must start with http:// or https://");
+    if (u !== app.url) forgetSite(app.id);
     app.url = u;
   }
   if (patch.healthPath !== undefined) app.healthPath = String(patch.healthPath).trim();

@@ -3,7 +3,18 @@ import "dotenv/config";
 export const env = {
   port: Number(process.env.PORT ?? 8788),
   baseUrl: (process.env.BASE_URL ?? `http://localhost:${process.env.PORT ?? 8788}`).replace(/\/$/, ""),
-  model: process.env.CLAUDE_MODEL ?? "claude-opus-5-5",
+  /** Claude is the paid fallback, used only when the free model is rate limited or down. */
+  model: process.env.CLAUDE_MODEL ?? "claude-haiku-5-5",
+  /** Most Claude calls per day (chat turns, triage, email). 0 turns Claude off. */
+  claudeDailyLimit: Number(process.env.CLAUDE_DAILY_LIMIT ?? 50),
+  /** A free OpenAI-compatible model, tried first. Defaults to Groq; Gemini and OpenRouter also work. */
+  free: {
+    baseUrl: (process.env.FREE_LLM_BASE_URL ?? "https://api.groq.com/openai/v1").replace(/\/$/, ""),
+    apiKey: process.env.FREE_LLM_API_KEY ?? "",
+    model: process.env.FREE_LLM_MODEL ?? "llama-3.3-70b-versatile",
+  },
+  /** Pages of each app's website read for the chat assistant. 0 turns website reading off. */
+  sitePages: Number(process.env.SITE_PAGES ?? 12),
   /** Public demo: fictional mailbox, read-only dashboard for visitors, demo controls on. */
   demoMode: process.env.DEMO_MODE !== "false",
   /** Signs you in to manage apps and keys (and to see anything when demo mode is off). */

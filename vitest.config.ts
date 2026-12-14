@@ -5,6 +5,8 @@ export default defineConfig({
     // Tests run on the rule-based paths only: no model, no Telegram, no network.
     env: {
       ANTHROPIC_API_KEY: "",
+      FREE_LLM_API_KEY: "",
+      SITE_PAGES: "0",
       TELEGRAM_BOT_TOKEN: "",
       DATA_FILE: "/tmp/lookout-test-state.json",
       REGISTRY_FILE: `/tmp/lookout-test-apps-${Date.now()}.json`,
