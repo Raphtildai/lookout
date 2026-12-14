@@ -12,7 +12,7 @@ import { save, state } from "./store.js";
  */
 export const client = new Anthropic();
 const claudeKeyed = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
-export const freeReady = () => Boolean(env.free.apiKey);
+export const freeReady = () => env.free.length > 0;
 export const claudeReady = () => claudeKeyed() && env.claudeDailyLimit > 0;
 /** True when any model can answer; otherwise callers use rules or an offline reply. */
 export const hasKey = () => freeReady() || claudeReady();
@@ -42,7 +42,9 @@ export function takeClaude(): boolean {
 export function aiStatus() {
   const u = usage();
   return {
-    free: freeReady() ? { model: env.free.model, usedToday: u.free, coolingDown: Date.now() < freeBlockedUntil } : null,
+    free: freeReady()
+      ? { model: env.free.map((f) => f.model).join(" → "), usedToday: u.free, coolingDown: !freeAvailable(), providers: env.free.map((f) => ({ model: f.model, resting: Date.now() < (blockedUntil.get(f.name) ?? 0) })) }
+      : null,
     claude: claudeKeyed() ? { model: env.model, usedToday: u.claude, dailyLimit: env.claudeDailyLimit } : null,
   };
 }
@@ -62,40 +64,64 @@ export interface FreeTool {
   function: { name: string; description: string; parameters: unknown };
 }
 
-let freeBlockedUntil = 0;
-/** The free model is configured and not cooling down after a rate limit or outage. */
-export const freeAvailable = () => freeReady() && Date.now() >= freeBlockedUntil;
+/** Per provider: skip it until this time after a rate limit or outage. */
+const blockedUntil = new Map<string, number>();
+const ready = () => env.free.filter((f) => Date.now() >= (blockedUntil.get(f.name) ?? 0));
+/** At least one free model is configured and not resting. */
+export const freeAvailable = () => ready().length > 0;
 
 export class FreeUnavailable extends Error {}
 
-export async function freeChat(body: {
+type FreeBody = {
   messages: FreeMessage[];
   tools?: FreeTool[];
   max_tokens?: number;
   response_format?: { type: "json_object" };
-}): Promise<{ content: string | null; tool_calls?: FreeToolCall[] }> {
+};
+
+/**
+ * One chat completion from the first free model that can take it. A rate-limited or
+ * failing provider rests and the next one is tried; throws FreeUnavailable when none can.
+ * Every round of a tool loop starts again from the first provider, so all rounds share
+ * one model unless that one runs out mid-conversation.
+ */
+export async function freeChat(body: FreeBody): Promise<{ content: string | null; tool_calls?: FreeToolCall[] }> {
+  const errors: string[] = [];
+  for (const f of ready()) {
+    try {
+      return await callFree(f, body);
+    } catch (e) {
+      if (!(e instanceof FreeUnavailable)) throw e;
+      errors.push(e.message);
+    }
+  }
+  throw new FreeUnavailable(errors.join("; ") || "no free model available");
+}
+
+async function callFree(f: (typeof env.free)[number], body: FreeBody) {
+  const rest = (sec: number) => blockedUntil.set(f.name, Date.now() + sec * 1000);
   let res: Response;
   try {
-    res = await fetch(`${env.free.baseUrl}/chat/completions`, {
+    res = await fetch(`${f.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${env.free.apiKey}` },
-      body: JSON.stringify({ model: env.free.model, max_tokens: 1200, ...body }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${f.apiKey}` },
+      body: JSON.stringify({ model: f.model, max_tokens: 1200, ...body }),
       signal: AbortSignal.timeout(30_000),
     });
   } catch (e) {
-    freeBlockedUntil = Date.now() + 60_000;
-    throw new FreeUnavailable(`free model unreachable: ${e instanceof Error ? e.message : e}`);
+    rest(60);
+    throw new FreeUnavailable(`${f.model} unreachable: ${e instanceof Error ? e.message : e}`);
   }
   if (res.status === 429 || res.status >= 500) {
-    // Rate limited or down: skip the free model until it says to retry (default one minute).
+    // Rate limited or down: rest until it says to retry (default one minute).
     const wait = Number(res.headers.get("retry-after"));
-    freeBlockedUntil = Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : 60) * 1000;
-    throw new FreeUnavailable(`free model ${res.status === 429 ? "rate limited" : `error ${res.status}`}`);
+    rest(Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : 60);
+    throw new FreeUnavailable(`${f.model} ${res.status === 429 ? "rate limited" : `error ${res.status}`}`);
   }
-  if (!res.ok) throw new Error(`free model error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`${f.model} error ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const json = (await res.json()) as { choices?: { message?: { content: string | null; tool_calls?: FreeToolCall[] } }[] };
   const msg = json.choices?.[0]?.message;
-  if (!msg) throw new Error("free model returned no message");
+  if (!msg) throw new Error(`${f.model} returned no message`);
   usage().free++;
   save();
   return msg;

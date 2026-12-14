@@ -7,12 +7,21 @@ export const env = {
   model: process.env.CLAUDE_MODEL ?? "claude-haiku-5-5",
   /** Most Claude calls per day (chat turns, triage, email). 0 turns Claude off. */
   claudeDailyLimit: Number(process.env.CLAUDE_DAILY_LIMIT ?? 50),
-  /** A free OpenAI-compatible model, tried first. Defaults to Groq; Gemini and OpenRouter also work. */
-  free: {
-    baseUrl: (process.env.FREE_LLM_BASE_URL ?? "https://api.groq.com/openai/v1").replace(/\/$/, ""),
-    apiKey: process.env.FREE_LLM_API_KEY ?? "",
-    model: process.env.FREE_LLM_MODEL ?? "llama-3.3-70b-versatile",
-  },
+  /**
+   * Free OpenAI-compatible models, tried in order before Claude: FREE_LLM_* first, then
+   * FREE_LLM_2_*, FREE_LLM_3_* … Each needs a key; the first defaults to Groq.
+   */
+  free: [1, 2, 3, 4, 5]
+    .map((n) => {
+      const p = n === 1 ? "FREE_LLM_" : `FREE_LLM_${n}_`;
+      return {
+        name: `free${n === 1 ? "" : n}`,
+        baseUrl: (process.env[`${p}BASE_URL`] ?? (n === 1 ? "https://api.groq.com/openai/v1" : "")).replace(/\/$/, ""),
+        apiKey: process.env[`${p}API_KEY`] ?? "",
+        model: process.env[`${p}MODEL`] ?? (n === 1 ? "llama-3.3-70b-versatile" : ""),
+      };
+    })
+    .filter((f) => f.apiKey && f.baseUrl && f.model),
   /** Pages of each app's website read for the chat assistant. 0 turns website reading off. */
   sitePages: Number(process.env.SITE_PAGES ?? 12),
   /** Public demo: fictional mailbox, read-only dashboard for visitors, demo controls on. */

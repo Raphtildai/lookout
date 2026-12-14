@@ -252,7 +252,7 @@ function startDigest() {
 app.listen(env.port, () => {
   console.log(`Lookout on ${env.baseUrl} · demo mode ${env.demoMode ? "on" : "off"} · ${reg.listApps().length} apps registered`);
   if (!hasKey()) console.warn("No model set up (FREE_LLM_API_KEY or ANTHROPIC_API_KEY): triage falls back to rules and chat is offline.");
-  else console.log(`AI: free model ${freeReady() ? env.free.model : "off"} · Claude fallback ${claudeReady() ? `${env.model}, max ${env.claudeDailyLimit} calls/day` : "off"}`);
+  else console.log(`AI: free model ${freeReady() ? env.free.map((f) => f.model).join(" → ") : "off"} · Claude fallback ${claudeReady() ? `${env.model}, max ${env.claudeDailyLimit} calls/day` : "off"}`);
   // Read each chat-enabled site once at startup, so the first visitor does not wait.
   for (const a of reg.listApps()) if (a.settings.chat) void siteText(a);
   if (!telegramReady()) console.warn("Telegram not set up: alerts go to the console and the dashboard.");

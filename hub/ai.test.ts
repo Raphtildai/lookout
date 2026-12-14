@@ -3,6 +3,9 @@ import { z } from "zod/v4";
 
 // Set before the modules read their config.
 process.env.FREE_LLM_API_KEY = "test-free-key";
+process.env.FREE_LLM_2_API_KEY = "test-backup-key";
+process.env.FREE_LLM_2_BASE_URL = "https://backup.example/v1";
+process.env.FREE_LLM_2_MODEL = "backup-model";
 process.env.CLAUDE_DAILY_LIMIT = "2";
 
 const { loadRegistry } = await import("./registry.js");
@@ -49,14 +52,24 @@ describe("free model first, Claude capped", () => {
     expect(out).toEqual({ severity: "major", title: "Checkout failing" });
   });
 
-  it("when the free model is rate limited and Claude is off, says busy and rests the free model", async () => {
+  it("moves to the backup free model when the first is rate limited, and keeps skipping the first", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.startsWith("https://backup.example") ? reply({ choices: [{ message: { content: "From the backup." } }] }) : reply({ error: "rate limit" }, 429, { "retry-after": "30" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect((await chat("demo-shop", "conv-free-3", "Hello?")).reply).toBe("From the backup.");
+    expect((await chat("demo-shop", "conv-free-3", "Still there?")).reply).toBe("From the backup.");
+    expect(fetch.mock.calls.map((c) => String(c[0]).startsWith("https://backup.example"))).toEqual([false, true, true]);
+  });
+
+  it("when every free model is rate limited and Claude is off, says busy and rests them", async () => {
     const fetch = vi.fn(async () => reply({ error: "rate limit" }, 429, { "retry-after": "30" }));
     vi.stubGlobal("fetch", fetch);
-    const out = await chat("demo-shop", "conv-free-3", "Hello?");
+    const out = await chat("demo-shop", "conv-free-4", "Hello?");
     expect(out.reply).toMatch(/busy/);
     expect(llm.freeAvailable()).toBe(false);
-    await chat("demo-shop", "conv-free-3", "Hello again?");
-    expect(fetch).toHaveBeenCalledOnce(); // not retried while resting
+    await chat("demo-shop", "conv-free-4", "Hello again?");
+    expect(fetch).toHaveBeenCalledTimes(1); // the first was already resting; the backup is tried once, then rests too
   });
 
   it("caps Claude calls per day", () => {
