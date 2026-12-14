@@ -231,6 +231,8 @@ app.post("/api/demo/email", demoOnly, demoBudget, async (req, res) => {
 });
 
 app.use(express.static(path.resolve("public")));
+// The dashboard routes on the hash; send the usual sign-in paths to its login view.
+app.get(["/signin", "/login", "/admin"], (_req, res) => res.redirect("/#/login"));
 
 // --- Background work ---------------------------------------------------------------
 function startDigest() {
