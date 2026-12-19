@@ -144,7 +144,7 @@ export const list = {
     const d = ctx.data;
     return `<div class="page-head"><div><h1>Apps &amp; keys</h1><p>Every app Lookout watches. Register a new project in a minute: paste one script tag and one key.</p></div>
       ${d.admin ? `<button class="btn primary" data-register>${icon("plus")} Register an app</button>` : ""}</div>
-      ${d.admin ? "" : `<div class="callout info" style="margin-bottom:16px">${icon("lock")}<div>You are viewing the public demo. <a href="#/login">Sign in</a> as the owner to register apps, see keys and change settings.</div></div>`}
+      ${d.admin ? "" : `<div class="callout info" style="margin-bottom:16px">${icon("lock")}<div>${ctx.session.user ? "You can see every app. Ask an admin if you need to register apps, see keys or change settings." : `You are viewing the public demo. <a href="#/login">Sign in</a> to register apps, see keys and change settings.`}</div></div>`}
       <div class="card table-wrap"><table class="table">
         <thead><tr><th>App</th><th>Status</th><th>Uptime</th><th>Latency</th><th>Features</th><th>Last check</th></tr></thead>
         <tbody>${d.apps.map((a) => row(a, d)).join("")}</tbody></table></div>`;
@@ -190,7 +190,7 @@ export const detail = {
     return `<div class="page-head"><div class="row" style="gap:14px"><span class="app-icon" style="width:44px;height:44px;border-radius:12px;font-size:16px;background:${a.type === "server" ? "var(--text-2)" : colorFor(a.id)}">${a.type === "server" ? icon("server") : esc(a.name[0])}</span>
         <div><h1>${esc(a.name)}</h1><p>${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.url)} ${icon("external")}</a>` : esc(a.description)}</p></div></div>
         ${owner && a.type === "web" ? `<button class="btn" data-check-now>${icon("refresh")} Check now</button>` : ""}</div>
-      ${d.admin || a.type !== "web" ? "" : `<div class="callout info" style="margin-bottom:16px">${icon("lock")}<div><a href="#/login">Sign in</a> as the owner to see keys and settings.</div></div>`}
+      ${d.admin || a.type !== "web" ? "" : `<div class="callout info" style="margin-bottom:16px">${icon("lock")}<div>${ctx.session.user ? "Only admins can see keys and settings." : `<a href="#/login">Sign in</a> as an admin to see keys and settings.`}</div></div>`}
       <div class="detail">
         <nav class="subnav">${sections.map(([k, l]) => `<a href="#/apps/${a.id}" data-jump="${k}">${l}</a>`).join("")}</nav>
         <div>${statusSection(a, d)}${owner ? ownerSections(a, cfg, base) : ""}</div>

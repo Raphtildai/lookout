@@ -3,10 +3,11 @@ import { problems } from "./health.js";
 import * as overview from "./views/overview.js";
 import { chats, inbox, incidents, onFilterClick } from "./views/feeds.js";
 import { detail as appDetail, list as appList, resetRegistry } from "./views/apps.js";
+import * as auth from "./views/account.js";
 
 const state = {
   data: null,
-  session: { admin: false, demoMode: true, passwordSet: false },
+  session: { user: null, admin: false, demoMode: true, setup: "ready", mail: false, hub: { description: "" } },
   sent: [], // commands typed in the drawer this session, with replies
   openDetails: new Set(),
   lastAlertAt: null,
@@ -14,46 +15,6 @@ const state = {
 };
 
 // ---------- Routing ----------
-const loginView = {
-  title: "Sign in",
-  live: false,
-  render() {
-    const s = state.session;
-    return `<div class="login card card-pad">
-      <div class="stack" style="gap:6px;margin-bottom:18px"><span class="brand-mark" style="width:40px;height:40px">${icon("lock")}</span>
-        <h1 style="margin:10px 0 0;font-size:22px">Owner sign-in</h1>
-        <p class="muted" style="margin:0">${s.passwordSet ? "Sign in to register apps, see keys and change settings." : "Set <code>DASHBOARD_PASSWORD</code> in the hub's <code>.env</code> to enable sign-in."}</p></div>
-      <form id="loginForm" class="stack" style="gap:12px">
-        <div class="field"><label for="pw">Password</label><input class="input" id="pw" type="password" autocomplete="current-password" required ${s.passwordSet ? "" : "disabled"}></div>
-        <p class="small" id="loginErr" style="color:var(--bad-text);margin:0" hidden></p>
-        <button class="btn primary" ${s.passwordSet ? "" : "disabled"}>${icon("lock")} Sign in</button>
-        ${s.demoMode ? `<a class="small muted" href="#/overview" style="text-align:center">Continue to the public demo</a>` : ""}
-      </form></div>`;
-  },
-  mount(el) {
-    el.querySelector("#loginForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = e.currentTarget.querySelector("button");
-      btn.disabled = true;
-      try {
-        await api("/api/login", { body: { password: el.querySelector("#pw").value } });
-        await loadSession();
-        resetRegistry();
-        await refresh();
-        toast("Signed in", "ok", "check");
-        location.hash = sessionStorage.getItem("lookout:after-login") || "#/apps";
-        sessionStorage.removeItem("lookout:after-login");
-      } catch (err) {
-        const p = el.querySelector("#loginErr");
-        p.hidden = false;
-        p.textContent = err.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong password.";
-        btn.disabled = false;
-      }
-    });
-    el.querySelector("#pw")?.focus();
-  },
-};
-
 const ROUTES = [
   [/^\/overview$/, () => overview],
   [/^\/incidents$/, () => incidents],
@@ -61,18 +22,25 @@ const ROUTES = [
   [/^\/chats$/, () => chats],
   [/^\/apps$/, () => appList],
   [/^\/apps\/([\w-]+)$/, () => appDetail, (m) => ({ id: m[1] })],
-  [/^\/login$/, () => loginView],
+  [/^\/login$/, () => auth.login],
+  [/^\/forgot$/, () => auth.forgot],
+  [/^\/welcome$/, () => auth.welcome],
+  [/^\/reset$/, () => auth.reset],
+  [/^\/account$/, () => auth.account],
+  [/^\/users$/, () => auth.usersView],
+  [/^\/settings$/, () => auth.settings],
 ];
 
 let current = null; // { path, view, el, params }
 
 function resolve() {
-  const path = location.hash.replace(/^#/, "") || "/overview";
+  const [path, qs] = (location.hash.replace(/^#/, "") || "/overview").split("?");
+  const query = new URLSearchParams(qs ?? "");
   for (const [re, get, params] of ROUTES) {
     const m = path.match(re);
-    if (m) return { path, view: get(), params: params?.(m) ?? {} };
+    if (m) return { path, view: get(), params: { ...(params?.(m) ?? {}), query } };
   }
-  return { path: "/overview", view: overview, params: {} };
+  return { path: "/overview", view: overview, params: { query } };
 }
 
 function ctx() {
@@ -84,19 +52,42 @@ function ctx() {
     refresh,
     toast,
     rerender,
+    reloadSession: async () => {
+      await loadSession();
+      chrome();
+    },
+    signedIn,
   };
 }
 
-function needsLogin() {
-  return !state.session.demoMode && !state.session.admin;
+/** After signing in (password, invite or reset link): load everything and go where the person was headed. */
+async function signedIn(message, dest) {
+  await loadSession();
+  resetRegistry();
+  auth.resetUsers();
+  await refresh();
+  toast(message, "ok", "check");
+  const next = dest ?? (sessionStorage.getItem("lookout:after-login") || "#/overview");
+  sessionStorage.removeItem("lookout:after-login");
+  if (location.hash === next) navigate();
+  else location.hash = next;
+}
+
+const PRIVATE_PAGES = new Set([auth.account, auth.usersView, auth.settings]);
+
+function needsLogin(view) {
+  if (view.public || state.session.user) return false;
+  return !state.session.demoMode || PRIVATE_PAGES.has(view);
 }
 
 /** Full navigation: a fresh container, so listeners from the previous page are gone. */
 function navigate() {
   let r = resolve();
-  if (needsLogin() && r.view !== loginView) {
+  if (needsLogin(r.view)) {
     sessionStorage.setItem("lookout:after-login", location.hash || "#/overview");
-    r = { path: "/login", view: loginView, params: {} };
+    r = { path: "/login", view: auth.login, params: { query: new URLSearchParams() } };
+  } else if ((r.view === auth.login || r.view === auth.forgot) && state.session.user) {
+    r = { path: "/overview", view: overview, params: { query: new URLSearchParams() } };
   }
   const host = $("#view");
   const el = document.createElement("div");
@@ -104,7 +95,7 @@ function navigate() {
   host.replaceChildren(el);
   current = { ...r, el };
   $("#sidebar").classList.remove("open");
-  if (!state.data && r.view !== loginView) {
+  if (!state.data && !r.view.public) {
     el.innerHTML = skeleton();
   } else {
     el.innerHTML = r.view.render(ctx());
@@ -118,10 +109,11 @@ function navigate() {
 }
 
 /** Re-render the current page in place (same container, so mount listeners still apply). */
-function rerender() {
-  if (!current || !state.data) return;
+function rerender(force = false) {
+  if (!current || (!state.data && !current.view.public)) return;
   const { el, view } = current;
-  if (el.querySelector("input:focus, textarea:focus, select:focus")) return; // never clobber typing
+  if (view.public) return; // sign-in pages build their own forms; a re-render would wipe them
+  if (!force && el.querySelector("input:focus, textarea:focus, select:focus")) return; // never clobber typing
   const y = window.scrollY;
   el.innerHTML = view.render(ctx());
   restoreDetails(el);
@@ -150,6 +142,12 @@ async function loadSession() {
 }
 
 async function refresh() {
+  if (!state.session.demoMode && !state.session.user) {
+    // Nothing to load until someone signs in.
+    state.data = null;
+    chrome();
+    return;
+  }
   try {
     const first = !state.data;
     state.data = await api("/api/overview");
@@ -160,8 +158,10 @@ async function refresh() {
   } catch (err) {
     state.error = err;
     if (err.status === 401) {
+      const wasIn = state.session.user;
+      state.session.user = null;
       state.session.admin = false;
-      if (current?.view !== loginView) navigate();
+      if (wasIn || !current?.view.public) navigate();
     }
   }
   chrome();
@@ -176,13 +176,18 @@ const NAV = [
     ["/inbox", "Inbox", "inbox", (d) => d.emails.filter((m) => m.urgency === "urgent" && !m.suspicious).length, "warn"],
     ["/chats", "Support chats", "chat", (d) => d.conversations.filter((c) => c.escalated).length, "accent"],
   ]],
-  ["Manage", [["/apps", "Apps & keys", "apps", (d) => d.apps.filter((a) => a.type === "web").length, ""]]],
+  ["Manage", [
+    ["/apps", "Apps & keys", "apps", (d) => d.apps.filter((a) => a.type === "web").length, ""],
+    ["/users", "Users", "users", null, "", "admin"],
+    ["/settings", "Settings", "settings", null, "", "admin"],
+  ]],
 ];
 
 function chrome() {
   const d = state.data;
   const path = current?.path ?? "/overview";
-  $("#nav").innerHTML = NAV.map(([label, items]) => `<div class="nav-label">${label}</div>` + items.map(([href, text, ico, count, tone]) => {
+  const signedOut = !state.session.user && !state.session.demoMode;
+  $("#nav").innerHTML = signedOut ? "" : NAV.map(([label, items]) => `<div class="nav-label">${label}</div>` + items.filter((it) => it[5] !== "admin" || state.session.admin).map(([href, text, ico, count, tone]) => {
     const n = d && count ? count(d) : 0;
     const active = path === href || (href !== "/overview" && path.startsWith(href + "/"));
     return `<a href="#${href}" class="${active ? "active" : ""}">${icon(ico)}<span>${text}</span>${n ? `<span class="badge ${tone}">${n}</span>` : ""}</a>`;
@@ -205,10 +210,13 @@ function chrome() {
       ].map(([on, t, title]) => `<div title="${esc(title)}"><span class="led ${on ? "on" : ""}"></span>${esc(t)}</div>`).join("")
     : "";
 
-  const admin = state.session.admin;
-  $("#who").innerHTML = admin
-    ? `<span class="avatar-sm">${icon("user")}</span><div class="grow"><b>Owner</b><small>Signed in</small></div><button class="icon-btn" id="logoutBtn" title="Sign out" aria-label="Sign out">${icon("logout")}</button>`
-    : `<span class="avatar-sm">${icon("globe")}</span><div class="grow"><b>Public demo</b><small>Read-only</small></div><a class="btn sm" href="#/login">Sign in</a>`;
+  const u = state.session.user;
+  const roleName = { owner: "Owner", admin: "Admin", viewer: "Viewer" };
+  $("#who").innerHTML = u
+    ? `<a class="who-link" href="#/account" title="Your account"><span class="avatar-sm">${esc((u.name || u.email)[0].toUpperCase())}</span><div class="grow"><b>${esc(u.name)}</b><small>${roleName[u.role]} · ${esc(u.email)}</small></div></a><button class="icon-btn" id="logoutBtn" title="Sign out" aria-label="Sign out">${icon("logout")}</button>`
+    : state.session.demoMode
+      ? `<span class="avatar-sm">${icon("globe")}</span><div class="grow"><b>Public demo</b><small>Read-only</small></div><a class="btn sm" href="#/login">Sign in</a>`
+      : `<span class="avatar-sm">${icon("lock")}</span><div class="grow"><b>Signed out</b><small>Sign in to continue</small></div>`;
 
   const title = current?.view === appDetail ? d?.apps.find((a) => a.id === current.params.id)?.name ?? "App" : current?.view.title ?? "";
   $("#crumbs").innerHTML = current?.view === appDetail
@@ -217,10 +225,16 @@ function chrome() {
   document.title = `${title} · Lookout`;
 
   const pill = $("#statusPill");
-  if (state.error && !d) {
+  if (!d && (state.error?.status === 401 || current?.view.public)) {
+    pill.className = "status-pill";
+    pill.innerHTML = "";
+    pill.hidden = true;
+  } else if (state.error && !d) {
+    pill.hidden = false;
     pill.className = "status-pill bad";
     pill.innerHTML = `<span class="pulse"></span><span class="txt">Hub unreachable</span>`;
   } else if (d) {
+    pill.hidden = false;
     const p = problems(d);
     const critical = p.some((i) => i.triage?.severity === "critical");
     pill.className = `status-pill ${p.length ? (critical ? "bad" : "warn") : ""}`;
@@ -344,10 +358,13 @@ $("#who").addEventListener("click", async (e) => {
   if (!e.target.closest("#logoutBtn")) return;
   await api("/api/logout", { body: {} }).catch(() => {});
   resetRegistry();
+  auth.resetUsers();
   await loadSession();
+  if (!state.session.demoMode) state.data = null;
   toast("Signed out", "info", "logout");
   await refresh();
-  navigate();
+  if (!state.session.demoMode && location.hash !== "#/login") location.hash = "#/login";
+  else navigate();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && drawer.classList.contains("open") && !$("#modal").childElementCount) closeDrawer();

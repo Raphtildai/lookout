@@ -2,7 +2,9 @@ import "./early.js";
 import express, { type NextFunction, type Request, type Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { adminOnly, isAdmin, login, logout, viewer } from "./auth.js";
+import * as acc from "./accounts.js";
+import { adminOnly, bootstrapOwner, currentUser, forgot, inviteMail, isAdmin, login, logout, peekLink, redeemLink, resetMail, session, signedIn, viewer } from "./auth.js";
+import { mailReady, sendMail } from "./mailer.js";
 import { chat } from "./chat.js";
 import { digestText, handleCommand, statusText } from "./commands.js";
 import { env } from "./config.js";
@@ -18,6 +20,7 @@ import { notify, startBot, telegramReady } from "./telegram.js";
 import { claimSingleInstance } from "./singleton.js";
 
 reg.loadRegistry();
+acc.loadAccounts();
 
 const app = express();
 // Only the local reverse proxy (cPanel/Passenger) may set X-Forwarded-For; otherwise anyone could fake their IP and dodge the rate limits.
@@ -143,16 +146,63 @@ app.post("/api/chat", chatCors, async (req, res) => {
   }
 });
 
-// --- Sign-in ---------------------------------------------------------------------
+// --- Sign-in, accounts and hub settings ------------------------------------------
 app.post("/api/login", login);
 app.post("/api/logout", logout);
-app.get("/api/session", (req, res) => res.json({ admin: isAdmin(req), demoMode: env.demoMode, passwordSet: Boolean(env.dashboardPassword) }));
+app.get("/api/session", session);
+app.post("/api/password/forgot", forgot);
+app.get("/api/password/link", peekLink);
+app.post("/api/password/set", redeemLink);
+
+const me = (res: Response) => res.locals.user as acc.User;
+const sessionToken = (req: Request) => (req.get("cookie") ?? "").match(/(?:^|;\s*)lookout_session=([\w-]+)/)?.[1] ?? null;
+
+app.patch("/api/account", signedIn, wrap((req, res) => res.json({ user: acc.publicUser(acc.updateOwnAccount(me(res), req.body ?? {})) })));
+app.post("/api/account/password", signedIn, wrap(async (req, res) => {
+  await acc.changeOwnPassword(me(res), req.body?.current, req.body?.password, sessionToken(req));
+  res.json({ ok: true });
+}));
+
+/** Emails a one-time link; when mail is not set up (or fails) the admin gets the link to pass on. */
+async function sendLink(u: acc.User, kind: "invite" | "reset", by: acc.User) {
+  const link = acc.linkFor(kind, acc.issueToken(u.id, kind));
+  const sent = kind === "invite" ? await inviteMail(u, link, by) : await resetMail(u, link);
+  return { sent, link: sent ? null : link };
+}
+
+app.get("/api/users", adminOnly, (_req, res) => res.json({ users: acc.listUsers().map(acc.publicUser), mail: mailReady() }));
+app.post("/api/users", adminOnly, wrap(async (req, res) => {
+  const u = acc.createUser({ email: req.body?.email, name: req.body?.name, role: req.body?.role ?? "viewer" }, me(res).id);
+  const link = await sendLink(u, "invite", me(res));
+  res.json({ user: acc.publicUser(u), ...link });
+}));
+app.patch("/api/users/:id", adminOnly, wrap((req, res) => res.json({ user: acc.publicUser(acc.updateUser(me(res), String(req.params.id), req.body ?? {})) })));
+app.delete("/api/users/:id", adminOnly, wrap((req, res) => {
+  acc.deleteUser(me(res), String(req.params.id));
+  res.json({ ok: true });
+}));
+app.post("/api/users/:id/link", adminOnly, wrap(async (req, res) => {
+  const u = acc.assertCanManage(me(res), String(req.params.id));
+  if (u.disabled) throw new Error("Turn the account back on first.");
+  res.json(await sendLink(u, u.hash ? "reset" : "invite", me(res)));
+}));
+
+app.patch("/api/settings", adminOnly, wrap((req, res) => res.json({ hub: acc.updateHubSettings(req.body ?? {}) })));
+app.post("/api/settings/test-mail", adminOnly, wrap(async (_req, res) => {
+  const u = me(res);
+  const sent = await sendMail({ to: u.email, subject: "Lookout test email", lines: [`Hi ${u.name},`, "Lookout can send email: invites and password resets will reach people."] });
+  if (!sent) throw new Error(mailReady() ? "The mail server refused the message. Check SMTP_* in .env and the hub's log." : "Outgoing mail is not set up. Add SMTP_* (or IMAP_*) to .env.");
+  res.json({ ok: true, to: u.email });
+}));
 
 // --- Dashboard data -------------------------------------------------------------
 app.get("/api/overview", viewer, (req, res) => {
   const now = Date.now();
+  const user = currentUser(req);
   res.json({
-    admin: isAdmin(req),
+    admin: acc.isManager(user),
+    role: user?.role ?? null,
+    hub: acc.hubSettings(),
     demoMode: env.demoMode,
     baseUrl: env.baseUrl,
     model: env.model,
@@ -187,7 +237,7 @@ app.get("/api/overview", viewer, (req, res) => {
 
 app.post("/api/command", viewer, async (req, res) => {
   const command = String(req.body?.command ?? "");
-  if (/^\/(un)?mute/.test(command) && !isAdmin(req)) return res.json({ reply: "Sign in to mute alerts." });
+  if (/^\/(un)?mute/.test(command) && !isAdmin(req)) return res.json({ reply: "Only admins can mute alerts." });
   res.json({ reply: await handleCommand(command) });
 });
 
@@ -266,6 +316,7 @@ app.post("/api/demo/email", demoOnly, demoBudget, async (req, res) => {
 app.use(express.static(path.resolve("public")));
 // The dashboard routes on the hash; send the usual sign-in paths to its login view.
 app.get(["/signin", "/login", "/admin"], (_req, res) => res.redirect("/#/login"));
+app.get(["/forgot-password", "/reset-password"], (_req, res) => res.redirect("/#/forgot"));
 
 // --- Background work ---------------------------------------------------------------
 function startDigest() {
@@ -288,7 +339,9 @@ app.listen(env.port, () => {
   // Read each chat-enabled site once at startup, so the first visitor does not wait.
   for (const a of reg.listApps()) if (a.settings.chat) void sitePages(a);
   if (!telegramReady()) console.warn("Telegram not set up: alerts go to the console and the dashboard.");
-  if (!env.dashboardPassword) console.warn("DASHBOARD_PASSWORD not set: nobody can sign in to manage apps.");
+  bootstrapOwner().catch((e) => console.error("accounts:", e instanceof Error ? e.message : e));
+  if (!acc.hasUsers() && !env.ownerEmail && !env.dashboardPassword) console.warn("No accounts yet: set OWNER_EMAIL (and DASHBOARD_PASSWORD) in .env to create the owner account.");
+  if (!mailReady()) console.warn("Outgoing mail not set up (SMTP_* or IMAP_*): invite and reset links are logged here and shown to the admin instead.");
   startMonitor();
   if (env.demoMode && env.imap.host) console.warn("Demo mode is on, so the real mailbox is NOT read (the dashboard is public). Set DEMO_MODE=false to use IMAP.");
   else startEmail();

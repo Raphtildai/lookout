@@ -27,8 +27,21 @@ export const env = {
   siteRefreshMin: Math.max(5, Number(process.env.SITE_REFRESH_MIN ?? 60)),
   /** Public demo: fictional mailbox, read-only dashboard for visitors, demo controls on. */
   demoMode: process.env.DEMO_MODE !== "false",
-  /** Signs you in to manage apps and keys (and to see anything when demo mode is off). */
+  /**
+   * Only used before the first account exists: the owner account is created for OWNER_EMAIL
+   * (with this as its first password), or claimed by signing in with any email and this password.
+   */
   dashboardPassword: process.env.DASHBOARD_PASSWORD ?? "",
+  ownerEmail: (process.env.OWNER_EMAIL ?? "").trim().toLowerCase(),
+  accountsFile: process.env.ACCOUNTS_FILE ?? "data/accounts.json",
+  /** Outgoing mail for invites and password resets. Defaults to the IMAP mailbox's login. */
+  smtp: {
+    host: process.env.SMTP_HOST ?? process.env.IMAP_HOST ?? "",
+    port: Number(process.env.SMTP_PORT ?? 465),
+    user: process.env.SMTP_USER ?? process.env.IMAP_USER ?? "",
+    pass: process.env.SMTP_PASS ?? process.env.IMAP_PASS ?? "",
+    from: process.env.MAIL_FROM ?? "",
+  },
   telegramToken: process.env.TELEGRAM_BOT_TOKEN ?? "",
   telegramOwner: process.env.TELEGRAM_OWNER_CHAT_ID ?? "",
   imap: {

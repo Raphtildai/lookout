@@ -10,6 +10,8 @@ export default defineConfig({
       TELEGRAM_BOT_TOKEN: "",
       DATA_FILE: "/tmp/lookout-test-state.json",
       REGISTRY_FILE: `/tmp/lookout-test-apps-${Date.now()}.json`,
+      ACCOUNTS_FILE: `/tmp/lookout-test-accounts-${Date.now()}.json`,
+      SMTP_HOST: "",
       IMAP_HOST: "",
       DEMO_MODE: "true",
     },

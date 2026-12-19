@@ -32,7 +32,7 @@ export function render(ctx) {
   ];
 
   return `
-    <div class="page-head"><div><h1>Overview</h1><p>Everything Lookout is watching, in one place.</p></div>
+    <div class="page-head"><div><h1>Overview</h1><p class="hub-about">${esc(d.hub?.description || "Everything Lookout is watching, in one place.")}</p></div>
       <div class="row">${d.admin ? `<a class="btn" href="#/apps">${icon("plus")} Register an app</a>` : ""}<button class="btn primary" data-open-bot>${icon("bell")} Open bot</button></div></div>
 
     <div class="grid">

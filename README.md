@@ -12,7 +12,7 @@ I'm a student who runs several small products alone: a portfolio, SecureGate (ac
 | **Monitoring** | HTTP checks, response time, TLS expiry, error events the apps POST to the hub, heartbeats from cron jobs, and the server's own disk, memory and load. Plain rules decide when something is wrong: two failures in a row, three slow responses, N errors in 5 minutes. Claude then writes the alert: likely cause, user impact and what to check first. If the model is down, a rule-based alert is still sent. |
 | **Inbox triage** | Reads a cPanel mailbox over IMAP in read-only mode. Claude decides which app an email is about, how urgent it is, and whether it's phishing, then drafts a reply (never sent). Urgent mail is alerted right away; the rest goes into the daily digest. |
 | **Telegram bot** | Alerts with buttons, plus `/status`, `/incidents`, `/emails`, `/digest`, `/mute <app> <min>`. Only my chat id is obeyed. |
-| **Dashboard** | Overview, incidents, triaged mail, chats, and a drawer that mirrors the bot. **Apps & keys** registers new apps and holds their keys, install snippets and settings. In demo mode the overview is public and has buttons to break the demo shop and send fictional emails. |
+| **Dashboard** | Overview, incidents, triaged mail, chats, and a drawer that mirrors the bot. **Apps & keys** registers new apps and holds their keys, install snippets and settings. **Users** invites people by email as admins or viewers; **Settings** edits the hub's short description, shown on the sign-in page. In demo mode the overview is public and has buttons to break the demo shop and send fictional emails. |
 | **App registry** | Register any future project in a minute, like an analytics service: it gets a public key for the widget and a secret key for events. Per app: chat on/off, monitoring on/off, error alerts, thresholds, quiet hours, email domains and keywords for routing, allowed widget sites, a daily chat budget. |
 
 ## Design decisions
@@ -32,7 +32,19 @@ npm start                # http://localhost:8788  · demo shop at /demo-shop/
 
 Without Telegram, alerts appear in the dashboard's phone panel and in the console. Without a model key, alerts are rule-based and the chat says it's offline.
 
-Set `DASHBOARD_PASSWORD` and sign in to manage apps. Existing apps from `config/apps.json` are imported on first run; after that the registry lives in `data/apps.json`.
+### Accounts
+
+People sign in with an email and a password. There is no public sign-up: an admin invites someone from **Users**, they get an email with a link to choose their password (valid 7 days), and **Forgot password?** on the sign-in page emails a reset link (valid 1 hour, used once). Admins can resend invites, send reset links, change roles, turn accounts off or remove them.
+
+| Role | Can |
+| --- | --- |
+| Owner | Everything. Only the owner changes the owner account, on **Account**. |
+| Admin | Everything else: apps, keys, users, settings. |
+| Viewer | See the dashboard, incidents, inbox and chats. No keys, no changes. |
+
+The first account: set `OWNER_EMAIL` and `DASHBOARD_PASSWORD` and start the hub, or leave `OWNER_EMAIL` out and sign in once with your email and `DASHBOARD_PASSWORD`. After that `DASHBOARD_PASSWORD` is not used; change your password on **Account**. Mail goes out over SMTP through the same cPanel mailbox (`SMTP_*`, defaulting to `IMAP_*`); without it, invite and reset links are shown to the admin and written to the log. Accounts, one-time links and sessions live in `data/accounts.json`, stored as hashes only.
+
+Existing apps from `config/apps.json` are imported on first run; after that the registry lives in `data/apps.json`.
 
 ### Add a new app
 
