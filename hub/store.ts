@@ -150,7 +150,12 @@ export function save() {
   }, 500);
 }
 
-function trim() {
+/** Exported for tests. Runs before every write to disk. */
+export function trim(now = Date.now()) {
+  // Chats hold what visitors typed and, for signed-in ones, their name and email: kept for a
+  // fixed time after the last message (CHAT_RETENTION_DAYS), as a privacy policy can promise.
+  const cutoff = now - env.chatRetentionDays * 86400_000;
+  state.conversations = state.conversations.filter((c) => (c.turns.at(-1)?.at ?? c.startedAt) >= cutoff);
   for (const k of Object.keys(state.checks)) state.checks[k] = state.checks[k].slice(-300);
   for (const k of Object.keys(state.events)) state.events[k] = state.events[k].slice(-300);
   state.incidents = state.incidents.slice(-200);

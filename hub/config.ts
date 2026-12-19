@@ -56,6 +56,8 @@ export const env = {
   dataFile: process.env.DATA_FILE ?? "data/state.json",
   registryFile: process.env.REGISTRY_FILE ?? "data/apps.json",
   chatLimitPerHour: Number(process.env.CHAT_LIMIT_PER_HOUR ?? 40),
+  /** Chat conversations (and the visitor details on them) are deleted this many days after their last message. */
+  chatRetentionDays: Math.max(1, Number(process.env.CHAT_RETENTION_DAYS ?? 90) || 90),
   /** Thresholds for "This server". */
   server: {
     diskPct: Number(process.env.SERVER_DISK_ALERT_PCT ?? 90),
