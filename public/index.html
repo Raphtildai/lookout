@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lookout</title>
+  <meta name="description" content="One AI agent for all my apps: support chat, monitoring, inbox triage and phone alerts." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><circle cx='16' cy='16' r='7' fill='none' stroke='white' stroke-width='3'/><circle cx='16' cy='16' r='2.5' fill='white'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    document.documentElement.dataset.theme = localStorage.getItem("lookout:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  </script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#/overview">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="2.8" fill="currentColor"/></svg></span>
+        <span><b>Lookout</b><small>AI operations for my apps</small></span>
+      </a>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidebar-foot">
+        <div class="conn" id="conn"></div>
+        <div class="who" id="who"></div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn only-mobile" id="menuBtn" aria-label="Menu"></button>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="top-actions">
+          <div class="status-pill" id="statusPill"></div>
+          <button class="icon-btn" id="themeBtn" aria-label="Toggle dark mode"></button>
+          <button class="icon-btn bell" id="bellBtn" aria-label="Alerts"><span class="dot-count" id="bellCount" hidden></span></button>
+        </div>
+      </header>
+      <main class="content" id="view" tabindex="-1"></main>
+    </div>
+
+    <aside class="drawer" id="drawer" aria-label="Alerts" aria-hidden="true">
+      <div class="drawer-head">
+        <div class="bot"><span class="bot-avatar"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="2.8" fill="currentColor"/></svg></span>
+          <div><b>Lookout bot</b><small id="botState"></small></div></div>
+        <button class="icon-btn" id="drawerClose" aria-label="Close alerts"></button>
+      </div>
+      <div class="chat-log" id="alerts"></div>
+      <div class="quick" id="quick"></div>
+      <form class="chat-input" id="cmd">
+        <input placeholder="Message the bot: /status, /digest…" aria-label="Command" autocomplete="off" />
+        <button aria-label="Send" id="sendBtn"></button>
+      </form>
+    </aside>
+  </div>
+
+  <div class="modal-root" id="modal"></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
