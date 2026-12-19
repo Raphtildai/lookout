@@ -116,7 +116,7 @@ function chatCard(c, d) {
   const last = c.turns.at(-1);
   return `<article class="card item ${c.escalated ? "handoff" : ""}">
     <div class="item-head"><div style="flex:1;min-width:0"><div class="item-title">${esc(c.turns[0]?.text.slice(0, 110) ?? "")}</div>
-      <div class="item-meta"><span>${esc(appName(d, c.appId))}</span><span class="sep">·</span><span>${c.turns.length} messages</span><span class="sep">·</span><span>${last ? ago(last.at) : ""}</span></div></div>
+      <div class="item-meta"><span>${esc(appName(d, c.appId))}</span>${c.user ? `<span class="sep">·</span><span title="Signed in${c.user.role ? ` as ${esc(c.user.role)}` : ""}">${icon("user")} ${esc(c.user.name)}${c.user.email ? ` (${esc(c.user.email)})` : ""}</span>` : ""}<span class="sep">·</span><span>${c.turns.length} messages</span><span class="sep">·</span><span>${last ? ago(last.at) : ""}</span></div></div>
       ${c.escalated ? `<span class="badge accent">${icon("user")} Handed to you</span>` : `<span class="badge ok">${icon("check")} Answered</span>`}</div>
     <details data-key="chat-${c.id}"><summary>${icon("chevron", "chev")} Show conversation</summary>
       <div class="transcript">${c.turns.map((t) => `<div class="msg ${t.role}">${esc(t.text)}</div>`).join("")}</div></details>

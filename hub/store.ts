@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { env } from "./config.js";
+import type { Identity } from "./identity.js";
 
 export interface CheckResult {
   at: number;
@@ -88,6 +89,8 @@ export interface Conversation {
   escalated: boolean;
   /** Set when the assistant passed the conversation to the owner. */
   handoff?: Handoff;
+  /** The signed-in visitor, when the app vouched for them (hub/identity.ts). */
+  user?: Identity;
 }
 
 export interface AlertLog {

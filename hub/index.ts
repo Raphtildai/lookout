@@ -18,6 +18,7 @@ import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
 import { notify, startBot, telegramReady } from "./telegram.js";
 import { claimSingleInstance } from "./singleton.js";
+import { verifyIdentity } from "./identity.js";
 
 reg.loadRegistry();
 acc.loadAccounts();
@@ -129,7 +130,7 @@ function chatCors(req: Request, res: Response, next: NextFunction) {
 
 app.options("/api/chat", chatCors);
 app.post("/api/chat", chatCors, async (req, res) => {
-  const { key, conversationId, message } = req.body ?? {};
+  const { key, conversationId, message, user } = req.body ?? {};
   const a = typeof key === "string" ? reg.appByPublicKey(key) : undefined;
   if (!a) return res.status(404).json({ error: "Unknown widget key" });
   const origin = req.get("origin");
@@ -139,7 +140,8 @@ app.post("/api/chat", chatCors, async (req, res) => {
     return res.status(400).json({ error: "conversationId and message are required" });
   if (!chatAllowed(req.ip ?? "?")) return res.status(429).json({ error: "Too many messages. Please try again later." });
   try {
-    res.json(await chat(a.id, conversationId, message));
+    // A missing, forged or expired token just means a signed-out visitor: the chat still works.
+    res.json(await chat(a.id, conversationId, message, verifyIdentity(a, user)));
   } catch (e) {
     console.error("chat:", e instanceof Error ? e.message : e);
     res.status(500).json({ error: "The assistant is unavailable. Please try again." });

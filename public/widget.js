@@ -1,6 +1,8 @@
 /**
  * Lookout chat widget. Add to any site:
  *   <script src="https://YOUR-HUB/widget.js" data-key="lk_pub_…" data-title="Support" async></script>
+ * On pages for a signed-in user, the app can add data-user="<token>", signed with its secret
+ * key (see hub/identity.ts): the assistant then knows who it is talking to.
  */
 (function () {
   const me = document.currentScript;
@@ -9,9 +11,19 @@
   if (!key) return console.warn("Lookout widget: data-key is missing");
   const title = (me.dataset.title || "Ask us anything").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const hub = new URL(me.src).origin;
+  // The signed-in visitor, if the page vouches for one. Only the hub can check the token; here
+  // its payload is read just for the greeting and to keep each account's chat apart.
+  const userToken = me.dataset.user || "";
+  let who = null;
+  try {
+    const b = atob(userToken.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"));
+    const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0))));
+    if (p && p.id) who = { id: String(p.id).replace(/[^\w-]/g, "").slice(0, 64), first: String(p.name || "").trim().split(/\s+/)[0].slice(0, 40) };
+  } catch {}
+  const hello = who && who.first ? `Hi ${who.first}! How can I help?` : "Hi! How can I help?";
   // The conversation (id and the messages shown) is kept in this browser, so what the visitor
   // sees always matches what the assistant remembers. After a day without messages it starts afresh.
-  const store = `lookout:${key}:chat`;
+  const store = `lookout:${key}:chat${who ? `:${who.id}` : ""}`;
   const DAY = 86400000;
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^\w-]/g, "");
   let chat = null;
@@ -91,7 +103,7 @@
     <button class="btn" aria-label="Open chat">💬</button>
     <div class="panel" role="dialog" aria-label="${title}">
       <header><div>${title}<small>AI assistant · can pass your message to a person</small></div><button class="new" type="button" title="Start a new conversation">New chat</button></header>
-      <div class="log"><div class="m a">Hi! How can I help?</div></div>
+      <div class="log"></div>
       <form><input placeholder="Type a message…" maxlength="2000" aria-label="Message"><button>Send</button></form>
     </div>`;
   document.body.appendChild(host);
@@ -118,7 +130,7 @@
   const NOTE = "✓ Your message was passed to a person.";
   const restore = () => {
     log.innerHTML = "";
-    add("a", "Hi! How can I help?");
+    add("a", hello);
     for (const m of chat.messages) add(m.role, m.text);
   };
   restore();
@@ -141,7 +153,7 @@
       const r = await fetch(`${hub}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key, conversationId: chat.id, message: text }),
+        body: JSON.stringify({ key, conversationId: chat.id, message: text, ...(userToken ? { user: userToken } : {}) }),
       });
       const j = await r.json();
       const reply = j.reply || j.error || "Sorry, something went wrong.";
