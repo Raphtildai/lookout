@@ -4,6 +4,8 @@
  * On pages for a signed-in user, the app can add data-user="<token>", signed with its secret
  * key (see hub/identity.ts): the assistant then knows who it is talking to.
  * data-privacy="https://…/privacy/" adds a Privacy link to the header.
+ * A single-page app whose user signs in or out removes [data-lookout-widget] and this script tag,
+ * then adds the tag again with the new data-user.
  */
 (function () {
   const me = document.currentScript;
@@ -77,6 +79,8 @@
   };
 
   const host = document.createElement("div");
+  // Lets a single-page app find and remove the widget to load it again for a newly signed-in user.
+  host.setAttribute("data-lookout-widget", "");
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `
     <style>
