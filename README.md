@@ -60,7 +60,7 @@ Existing apps from `config/apps.json` are imported on first run; after that the 
 
 ```bash
 curl -X POST https://YOUR-HUB/api/events \
-  -H "x-lookout-key: $LOOKOUT_KEY" -H "content-type: application/json" \
+  -H "x-lookout-key: $LOOKOUT_SECRET_KEY" -H "content-type: application/json" \
   -d '{"level":"error","message":"M-Pesa callback failed: 500","context":"POST /callback"}'
 ```
 

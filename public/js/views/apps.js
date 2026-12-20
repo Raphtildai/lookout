@@ -9,6 +9,7 @@ async function loadRegistry() {
 }
 
 const SNIPPET_TABS = [
+  ["env", ".env"],
   ["widget", "Chat widget"],
   ["php", "PHP"],
   ["laravel", "Laravel"],
@@ -17,13 +18,34 @@ const SNIPPET_TABS = [
   ["flutter", "Flutter"],
   ["curl", "cURL test"],
 ];
-let snippetTab = "widget";
+let snippetTab = "env";
 
 /** Install snippets. With `secret` (right after creating or rotating) the real key is filled in. */
 function snippet(kind, app, base, secret) {
-  const key = secret ?? "lk_sec_…  (from your .env: LOOKOUT_KEY)";
-  const envLine = secret ? `LOOKOUT_KEY=${secret}` : "LOOKOUT_KEY=lk_sec_…";
+  const key = secret ?? "lk_sec_…  (from your .env: LOOKOUT_SECRET_KEY)";
+  const envLine = secret ? `LOOKOUT_SECRET_KEY=${secret}` : "LOOKOUT_SECRET_KEY=lk_sec_…";
   switch (kind) {
+    case "env": {
+      const slug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "job";
+      const beats = (app.heartbeats ?? []).map((h) => `${slug(h.name)}=${h.id}`).join(",");
+      return {
+        code: [
+          `# Lookout: ${app.name}`,
+          `LOOKOUT_HUB_URL=${base}`,
+          `# Chat widget (safe in HTML)`,
+          `LOOKOUT_PUBLIC_KEY=${app.publicKey}`,
+          `# Error reports and signed-in visitors (server-side only)`,
+          secret ? `LOOKOUT_SECRET_KEY=${secret}` : `# Shown only when the app is registered or the key is rotated: keep your saved one, or rotate to get a new one.\nLOOKOUT_SECRET_KEY=`,
+          `LOOKOUT_WIDGET_TITLE=${app.name} help`,
+          `# Empty = the app's own /privacy page`,
+          `LOOKOUT_PRIVACY_URL=`,
+          ...(beats ? [`# Cron jobs that ping a heartbeat when they finish (command=heartbeat-id): rename the commands to match yours`, `LOOKOUT_HEARTBEATS=${beats}`] : []),
+        ].join("\n"),
+        note: secret
+          ? "Everything the app needs, with the secret key filled in. Paste it into the app's .env now: the secret is not shown again."
+          : "Everything the app needs. The secret key is shown only once, so it is left empty here; rotate it in the Danger zone to get a new one with this block filled in.",
+      };
+    }
     case "widget":
       return {
         code: `<!-- Paste before </body>. The public key only opens the chat, and only on ${app.url ? new URL(app.url.replace("{{BASE_URL}}", base)).host : "your site"}. -->\n<script src="${base}/widget.js" data-key="${app.publicKey}" data-title="${app.name} help" async></script>`,
@@ -31,27 +53,27 @@ function snippet(kind, app, base, secret) {
       };
     case "php":
       return {
-        code: `<?php\n// lookout.php: require it once from your bootstrap or index.php.\n// .env: ${envLine}\n\nfunction lookout_report(string $message, string $level = 'error', string $context = ''): void {\n    $ch = curl_init('${base}/api/events');\n    curl_setopt_array($ch, [\n        CURLOPT_POST => true,\n        CURLOPT_RETURNTRANSFER => true,\n        CURLOPT_TIMEOUT => 3,\n        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-lookout-key: ' . getenv('LOOKOUT_KEY')],\n        CURLOPT_POSTFIELDS => json_encode(compact('level', 'message', 'context')),\n    ]);\n    curl_exec($ch);\n    curl_close($ch);\n}\n\nset_exception_handler(function (Throwable $e) {\n    lookout_report(get_class($e) . ': ' . $e->getMessage(), 'error', $e->getFile() . ':' . $e->getLine());\n    error_log((string) $e);\n    http_response_code(500);\n});\n\n// Anywhere else: lookout_report('M-Pesa callback failed', 'error', 'POST /callback');`,
+        code: `<?php\n// lookout.php: require it once from your bootstrap or index.php.\n// .env: ${envLine}\n\nfunction lookout_report(string $message, string $level = 'error', string $context = ''): void {\n    $ch = curl_init('${base}/api/events');\n    curl_setopt_array($ch, [\n        CURLOPT_POST => true,\n        CURLOPT_RETURNTRANSFER => true,\n        CURLOPT_TIMEOUT => 3,\n        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-lookout-key: ' . getenv('LOOKOUT_SECRET_KEY')],\n        CURLOPT_POSTFIELDS => json_encode(compact('level', 'message', 'context')),\n    ]);\n    curl_exec($ch);\n    curl_close($ch);\n}\n\nset_exception_handler(function (Throwable $e) {\n    lookout_report(get_class($e) . ': ' . $e->getMessage(), 'error', $e->getFile() . ':' . $e->getLine());\n    error_log((string) $e);\n    http_response_code(500);\n});\n\n// Anywhere else: lookout_report('M-Pesa callback failed', 'error', 'POST /callback');`,
         note: "Plain PHP. Only needs the curl extension, which cPanel has enabled by default.",
       };
     case "laravel":
       return {
-        code: `// .env\n${envLine}\n\n// bootstrap/app.php (Laravel 11+)\nuse Illuminate\\Support\\Facades\\Http;\n\n->withExceptions(function (Exceptions $exceptions) {\n    $exceptions->report(function (Throwable $e) {\n        rescue(fn () => Http::timeout(3)\n            ->withHeaders(['x-lookout-key' => env('LOOKOUT_KEY')])\n            ->post('${base}/api/events', [\n                'level' => 'error',\n                'message' => class_basename($e) . ': ' . $e->getMessage(),\n                'context' => request()->method() . ' ' . request()->path(),\n            ]), report: false);\n    });\n})`,
+        code: `// .env\n${envLine}\n\n// bootstrap/app.php (Laravel 11+)\nuse Illuminate\\Support\\Facades\\Http;\n\n->withExceptions(function (Exceptions $exceptions) {\n    $exceptions->report(function (Throwable $e) {\n        rescue(fn () => Http::timeout(3)\n            ->withHeaders(['x-lookout-key' => env('LOOKOUT_SECRET_KEY')])\n            ->post('${base}/api/events', [\n                'level' => 'error',\n                'message' => class_basename($e) . ': ' . $e->getMessage(),\n                'context' => request()->method() . ' ' . request()->path(),\n            ]), report: false);\n    });\n})`,
         note: "On Laravel 10 and older, put the same report() callback in app/Exceptions/Handler.php → register().",
       };
     case "node":
       return {
-        code: `// lookout.js: import once at startup.  .env: ${envLine}\nexport async function lookoutReport(message, level = "error", context = "") {\n  try {\n    await fetch("${base}/api/events", {\n      method: "POST",\n      headers: { "content-type": "application/json", "x-lookout-key": process.env.LOOKOUT_KEY },\n      body: JSON.stringify({ level, message, context }),\n      signal: AbortSignal.timeout(3000),\n    });\n  } catch {}\n}\n\nprocess.on("uncaughtException", (e) => lookoutReport(\`\${e.name}: \${e.message}\`, "error", e.stack?.split("\\n")[1]?.trim()));\nprocess.on("unhandledRejection", (e) => lookoutReport(String(e)));\n\n// Express: add after your routes\nexport const lookoutErrors = (err, req, res, next) => {\n  lookoutReport(\`\${err.name}: \${err.message}\`, "error", \`\${req.method} \${req.path}\`);\n  next(err);\n};`,
+        code: `// lookout.js: import once at startup.  .env: ${envLine}\nexport async function lookoutReport(message, level = "error", context = "") {\n  try {\n    await fetch("${base}/api/events", {\n      method: "POST",\n      headers: { "content-type": "application/json", "x-lookout-key": process.env.LOOKOUT_SECRET_KEY },\n      body: JSON.stringify({ level, message, context }),\n      signal: AbortSignal.timeout(3000),\n    });\n  } catch {}\n}\n\nprocess.on("uncaughtException", (e) => lookoutReport(\`\${e.name}: \${e.message}\`, "error", e.stack?.split("\\n")[1]?.trim()));\nprocess.on("unhandledRejection", (e) => lookoutReport(String(e)));\n\n// Express: add after your routes\nexport const lookoutErrors = (err, req, res, next) => {\n  lookoutReport(\`\${err.name}: \${err.message}\`, "error", \`\${req.method} \${req.path}\`);\n  next(err);\n};`,
         note: "Node 18+ (built-in fetch).",
       };
     case "python":
       return {
-        code: `# lookout.py   .env: ${envLine}\nimport os, sys, json, urllib.request\n\ndef lookout_report(message, level="error", context=""):\n    req = urllib.request.Request(\n        "${base}/api/events",\n        data=json.dumps({"level": level, "message": message, "context": context}).encode(),\n        headers={"content-type": "application/json", "x-lookout-key": os.environ["LOOKOUT_KEY"]},\n    )\n    try:\n        urllib.request.urlopen(req, timeout=3)\n    except Exception:\n        pass\n\n_default_hook = sys.excepthook\ndef _hook(t, e, tb):\n    lookout_report(f"{t.__name__}: {e}")\n    _default_hook(t, e, tb)\nsys.excepthook = _hook`,
+        code: `# lookout.py   .env: ${envLine}\nimport os, sys, json, urllib.request\n\ndef lookout_report(message, level="error", context=""):\n    req = urllib.request.Request(\n        "${base}/api/events",\n        data=json.dumps({"level": level, "message": message, "context": context}).encode(),\n        headers={"content-type": "application/json", "x-lookout-key": os.environ["LOOKOUT_SECRET_KEY"]},\n    )\n    try:\n        urllib.request.urlopen(req, timeout=3)\n    except Exception:\n        pass\n\n_default_hook = sys.excepthook\ndef _hook(t, e, tb):\n    lookout_report(f"{t.__name__}: {e}")\n    _default_hook(t, e, tb)\nsys.excepthook = _hook`,
         note: "Standard library only. In Flask or Django, call lookout_report() from your error handler.",
       };
     case "flutter":
       return {
-        code: `// Mobile apps cannot keep a secret: anyone can extract it from the app.\n// Prefer reporting from your backend. If you report from the app, rotate the key when abused.\nimport 'dart:convert';\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nconst _lookoutKey = String.fromEnvironment('LOOKOUT_KEY'); // flutter run --dart-define=LOOKOUT_KEY=...\n\nFuture<void> lookoutReport(String message, {String context = ''}) async {\n  try {\n    await http.post(Uri.parse('${base}/api/events'),\n        headers: {'content-type': 'application/json', 'x-lookout-key': _lookoutKey},\n        body: jsonEncode({'level': 'error', 'message': message, 'context': context}))\n      .timeout(const Duration(seconds: 3));\n  } catch (_) {}\n}\n\nvoid main() {\n  FlutterError.onError = (d) { lookoutReport(d.exceptionAsString()); FlutterError.presentError(d); };\n  PlatformDispatcher.instance.onError = (e, s) { lookoutReport(e.toString()); return false; };\n  runApp(const MyApp());\n}`,
+        code: `// Mobile apps cannot keep a secret: anyone can extract it from the app.\n// Prefer reporting from your backend. If you report from the app, rotate the key when abused.\nimport 'dart:convert';\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nconst _lookoutKey = String.fromEnvironment('LOOKOUT_SECRET_KEY'); // flutter run --dart-define=LOOKOUT_SECRET_KEY=...\n\nFuture<void> lookoutReport(String message, {String context = ''}) async {\n  try {\n    await http.post(Uri.parse('${base}/api/events'),\n        headers: {'content-type': 'application/json', 'x-lookout-key': _lookoutKey},\n        body: jsonEncode({'level': 'error', 'message': message, 'context': context}))\n      .timeout(const Duration(seconds: 3));\n  } catch (_) {}\n}\n\nvoid main() {\n  FlutterError.onError = (d) { lookoutReport(d.exceptionAsString()); FlutterError.presentError(d); };\n  PlatformDispatcher.instance.onError = (e, s) { lookoutReport(e.toString()); return false; };\n  runApp(const MyApp());\n}`,
         note: "Uses the http package. See the warning at the top about keys in mobile apps.",
       };
     case "curl":
@@ -88,7 +110,7 @@ async function showSecret(app, base, secret, title) {
     wide: true,
     html: `<div class="modal-head"><h2>${esc(title)}</h2><p>Install Lookout in ${esc(app.name)} with the snippets below.</p></div>
       <div class="modal-body">
-        <div class="callout warn">${icon("key")}<div><b>Copy the secret key now.</b> It is shown only once; Lookout keeps only a fingerprint of it. Put it in the app's server-side <code>.env</code> as <code>LOOKOUT_KEY</code>, never in HTML or a mobile app.</div></div>
+        <div class="callout warn">${icon("key")}<div><b>Copy the secret key now.</b> It is shown only once; Lookout keeps only a fingerprint of it. Put it in the app's server-side <code>.env</code> as <code>LOOKOUT_SECRET_KEY</code> (the <b>.env</b> tab below has every line ready to paste), never in HTML or a mobile app.</div></div>
         <div class="field"><label>Secret key (for error events)</label><div class="keybox"><code>${esc(secret)}</code><button class="btn sm" data-copy-secret>${icon("copy")} Copy</button></div></div>
         <div class="field"><label>Public key (for the chat widget)</label><div class="keybox"><code>${esc(app.publicKey)}</code></div></div>
         ${snippetsHtml(app, base, secret)}
@@ -227,7 +249,7 @@ export const detail = {
       } else if (act === "copy-pub") copy(a.publicKey, e.target.closest("button"));
       else if (act === "copy-hb") copy(e.target.closest("[data-url]").dataset.url, e.target.closest("button"));
       else if (act === "rotate-secret") {
-        if (!(await confirmBox("Rotate the secret key?", "The current key stops working immediately. Update LOOKOUT_KEY in the app's .env right after.", "Rotate key", true))) return;
+        if (!(await confirmBox("Rotate the secret key?", "The current key stops working immediately. Update LOOKOUT_SECRET_KEY in the app's .env right after.", "Rotate key", true))) return;
         const { secret } = await api(`/api/apps/${a.id}/rotate-secret`, { body: {} });
         await loadRegistry();
         await showSecret(registry.apps.find((x) => x.id === a.id), registry.baseUrl, secret, "New secret key");
