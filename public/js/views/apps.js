@@ -1,5 +1,5 @@
 import { bars, certDays, health, lastCheckAgo, lastLatency, serverReadings, sparkline, uptime } from "../health.js";
-import { api, colorFor, confirmBox, copy, esc, icon, modal } from "../util.js";
+import { ago, api, colorFor, confirmBox, copy, esc, icon, modal } from "../util.js";
 
 let registry = null; // full configs from /api/apps (owner only)
 
@@ -349,6 +349,20 @@ function cronFor(min) {
   return `*/${Math.min(min, 59)} * * * *`;
 }
 
+/** Whether the app tells the chat who is signed in, from what the hub saw on recent messages. */
+function identityStatus(a) {
+  const log = a?.identity ?? {};
+  const when = (t) => (t ? ago(t) : "never");
+  const failNewest = log.failAt && log.failAt > (log.okAt ?? 0);
+  if (failNewest)
+    return `<div class="callout bad">${icon("alert")}<div><b>Signed-in visitors: the hub refused the app's token</b> (${when(log.failAt)}).<br>${esc(log.failReason ?? "")}.<br><span class="small">Visitors are treated as signed out until this is fixed.</span></div></div>`;
+  if (log.okAt)
+    return `<div class="callout info">${icon("check")}<div><b>Signed-in visitors are recognised.</b> Last valid token ${when(log.okAt)}${log.noneAt ? `; last message without one (a signed-out visitor) ${when(log.noneAt)}` : ""}.</div></div>`;
+  if (log.noneAt)
+    return `<div class="callout warn">${icon("alert")}<div><b>No signed-in visitor seen yet.</b> Chat messages arrive without a sign-in token (last ${when(log.noneAt)}). If you tested while signed in, the app is not sending <code>data-user</code>: for Django apps set <code>LOOKOUT_IDENTIFY_USERS=True</code> with <code>LOOKOUT_SECRET_KEY</code> in the app's .env and restart it.</div></div>`;
+  return `<div class="callout info">${icon("user")}<div><b>Signed-in visitors:</b> no chat messages yet. Once visitors chat, this says whether the app tells the assistant who they are.</div></div>`;
+}
+
 const sw = (name, checked, title, help) =>
   `<div class="toggle-row"><div class="grow"><b>${title}</b><small>${help}</small></div><label class="switch"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}><span></span></label></div>`;
 
@@ -362,6 +376,7 @@ function ownerSections(a, cfg, base) {
         <div class="field"><label>Secret key <span class="faint">(error events, server-side only)</span></label><div class="keybox"><code>lk_sec_••••••••••••${esc(cfg.secretHint)}</code><button class="btn sm" data-act="rotate-secret">${icon("refresh")} Rotate</button></div></div>
       </div>
       ${snippetsHtml(cfg, base, null)}
+      ${s.chat ? identityStatus(a) : ""}
     </div></section>` : "";
 
   const q = s.quietHours;

@@ -26,15 +26,32 @@
   } catch {}
   const hello = who && who.first ? `Hi ${who.first}! How can I help?` : "Hi! How can I help?";
   // The conversation (id and the messages shown) is kept in this browser, so what the visitor
-  // sees always matches what the assistant remembers. After a day without messages it starts afresh.
-  const store = `lookout:${key}:chat${who ? `:${who.id}` : ""}`;
+  // sees always matches what the assistant remembers. After a day without messages it starts
+  // afresh; a chat handed to a person is kept a week, so their reply still finds it.
+  const anonStore = `lookout:${key}:chat`;
+  const store = who ? `${anonStore}:${who.id}` : anonStore;
   const DAY = 86400000;
+  const fresh = (c) => c && c.id && Date.now() - (c.at || 0) < (c.escalated ? 7 * DAY : DAY);
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^\w-]/g, "");
-  let chat = null;
-  try {
-    chat = JSON.parse(localStorage.getItem(store) || "null");
-  } catch {}
-  if (!chat || !chat.id || Date.now() - (chat.at || 0) > DAY) chat = { id: newId(), at: Date.now(), messages: [], escalated: false };
+  const read = (k) => {
+    try {
+      return JSON.parse(localStorage.getItem(k) || "null");
+    } catch {
+      return null;
+    }
+  };
+  let chat = read(store);
+  // Signed in just now, in the middle of a chat: it carries on as theirs (the hub then knows who
+  // they are). It leaves the signed-out slot, so whoever uses this browser next does not see it.
+  if (who && !fresh(chat)) {
+    const anon = read(anonStore);
+    if (fresh(anon) && anon.messages && anon.messages.length) {
+      chat = anon;
+      localStorage.removeItem(anonStore);
+    }
+  }
+  if (!fresh(chat)) chat = { id: newId(), at: Date.now(), messages: [], escalated: false };
+  chat.seen = chat.seen || 0; // newest reply from the team already shown
   localStorage.removeItem(`lookout:${key}:conversation`); // older widget versions
   const persist = () => {
     chat.at = Date.now();
@@ -102,6 +119,10 @@
       .m p { margin: 0 0 6px; } .m p:last-child { margin-bottom: 0; }
       .m ul, .m ol { margin: 2px 0 6px; padding-left: 18px; } .m li { margin: 2px 0; }
       .m a { color: #1f5fbf; }
+      .o { align-self: flex-start; background: #eef6ee; color: #1b1f24; border: 1px solid #cfe5cf; border-bottom-left-radius: 4px; white-space: pre-wrap; }
+      .o b { display: block; font-size: 12px; color: #2f6b34; margin-bottom: 2px; }
+      .btn .dot { position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: #d93025; border: 2px solid #fff; display: none; }
+      .btn.unread .dot { display: block; }
       .u { align-self: flex-end; background: #1f3a5f; color: #fff; border-bottom-right-radius: 4px; }
       .a { align-self: flex-start; background: #fff; color: #1b1f24; border: 1px solid #e3e6ea; border-bottom-left-radius: 4px; }
       .note { align-self: center; font-size: 12px; color: #5b6573; }
@@ -124,7 +145,7 @@
       <div class="log"></div>
       <form><input placeholder="Type a message…" maxlength="2000" aria-label="Message" enterkeyhint="send"><button>Send</button></form>
     </div>
-    <button class="btn" aria-label="Open chat" aria-expanded="false">💬</button>`;
+    <button class="btn" aria-label="Open chat" aria-expanded="false"><span class="ico">💬</span><span class="dot"></span></button>`;
   document.body.appendChild(host);
 
   const panel = root.querySelector(".panel");
@@ -140,7 +161,8 @@
   };
   const setOpen = (open) => {
     panel.classList.toggle("open", open);
-    btn.textContent = open ? "✕" : "💬";
+    btn.querySelector(".ico").textContent = open ? "✕" : "💬";
+    if (open) btn.classList.remove("unread");
     btn.setAttribute("aria-label", open ? "Close chat" : "Open chat");
     btn.setAttribute("aria-expanded", String(open));
     if (open) {
@@ -157,27 +179,30 @@
   });
   window.visualViewport?.addEventListener("resize", () => panel.classList.contains("open") && fit());
   window.visualViewport?.addEventListener("scroll", () => panel.classList.contains("open") && fit());
-  const show = (d, cls, text) => {
+  const show = (d, cls, text, by) => {
     if (cls === "a") d.innerHTML = render(text);
-    else d.textContent = text;
+    else if (cls === "o") {
+      d.innerHTML = `<b>${escHtml(by || "The team")}${/ · /.test(by || "") ? "" : " · from the team"}</b>`;
+      d.appendChild(document.createTextNode(text));
+    } else d.textContent = text;
   };
-  const add = (cls, text) => {
+  const add = (cls, text, by) => {
     const d = document.createElement("div");
     d.className = cls === "note" ? "note" : "m " + cls;
-    show(d, cls, text);
+    show(d, cls, text, by);
     log.appendChild(d);
     log.scrollTop = log.scrollHeight;
     return d;
   };
-  const NOTE = "✓ Your message was passed to a person.";
+  const NOTE = "✓ Your message was passed to a person. Their reply will appear here.";
   const restore = () => {
     log.innerHTML = "";
     add("a", hello);
-    for (const m of chat.messages) add(m.role, m.text);
+    for (const m of chat.messages) add(m.role, m.text, m.by);
   };
   restore();
   root.querySelector(".new").onclick = () => {
-    chat = { id: newId(), at: Date.now(), messages: [], escalated: false };
+    chat = { id: newId(), at: Date.now(), messages: [], escalated: false, seen: 0 };
     persist();
     restore();
     input.focus();
@@ -211,5 +236,66 @@
       show(typing, "a", "Connection problem. Please try again.");
     }
     log.scrollTop = log.scrollHeight;
+    if (chat.escalated) poll();
   };
+
+  // Chats handed to a person from this browser, kept 30 days whatever chat is open now, so
+  // a reply still arrives after "New chat" or on another day. id -> { at, seen }.
+  const handedKey = `lookout:${key}:handed${who ? `:${who.id}` : ""}`;
+  let handed = read(handedKey) || {};
+  for (const [id, h] of Object.entries(handed)) if (!h || Date.now() - (h.at || 0) > 30 * DAY) delete handed[id];
+  const saveHanded = () => {
+    try {
+      localStorage.setItem(handedKey, JSON.stringify(handed));
+    } catch {}
+  };
+  const markHanded = () => {
+    if (!chat.escalated) return;
+    handed[chat.id] = { at: Date.now(), seen: Math.max(handed[chat.id]?.seen || 0, chat.seen || 0) };
+    saveHanded();
+  };
+  markHanded();
+
+  // Check for replies from the team, often while the window is open and now and then while it
+  // is closed (a red dot on the button then says there is something new).
+  let polling = false;
+  async function poll() {
+    markHanded();
+    const ids = Object.keys(handed);
+    if ((!ids.length && !userToken) || polling || document.hidden) return;
+    polling = true;
+    try {
+      const r = await fetch(`${hub}/api/chat/replies`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key, conversationIds: ids, ...(userToken ? { user: userToken } : {}) }),
+      });
+      const j = await r.json();
+      let got = 0;
+      for (const m of j.replies || []) {
+        const h = (handed[m.conversationId] ??= { at: Date.now(), seen: 0 });
+        if (m.at <= h.seen) continue;
+        h.seen = m.at;
+        got++;
+        // A reply to an earlier chat says so, since this window may show a newer one.
+        const earlier = m.conversationId !== chat.id;
+        const by = earlier ? `${m.by || "The team"} · about your message of ${new Date(m.startedAt).toLocaleDateString()}` : m.by;
+        if (!earlier) chat.seen = m.at;
+        add("o", m.text, by);
+        chat.messages.push({ role: "o", text: m.text, by });
+      }
+      if (got) {
+        if (!panel.classList.contains("open")) btn.classList.add("unread");
+        persist();
+        saveHanded();
+      }
+    } catch {}
+    polling = false;
+  }
+  setInterval(() => {
+    const open = panel.classList.contains("open");
+    if (open || (poll.tick = (poll.tick || 0) + 1) % 4 === 0) poll();
+  }, 15000);
+  document.addEventListener("visibilitychange", () => !document.hidden && poll());
+  poll();
 })();

@@ -49,6 +49,7 @@ export async function startBot(handle: (input: string) => Promise<string>): Prom
       { command: "incidents", description: "Open incidents" },
       { command: "emails", description: "Recent important emails" },
       { command: "digest", description: "Summary of the last 24 hours" },
+      { command: "reply", description: "/reply <chat id> <message> to a visitor" },
       { command: "mute", description: "/mute <app|all> <minutes>" },
       { command: "help", description: "What I can do" },
     ],

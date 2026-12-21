@@ -87,10 +87,10 @@ function activity(d) {
     ...d.incidents.filter((i) => i.openedAt > day).map((i) => ({
       at: i.resolvedAt ?? i.openedAt,
       ico: i.kind === "handoff" ? "chat" : i.resolvedAt ? "check" : "alert",
-      cls: i.kind === "handoff" ? "accent" : i.resolvedAt ? "ok" : i.triage?.severity === "critical" ? "bad" : "warn",
-      title: i.kind === "handoff" ? "A user asked for you" : `${i.resolvedAt ? "Resolved: " : ""}${i.triage?.title ?? i.kind}`,
+      cls: i.kind === "handoff" ? (i.priority === "critical" && !i.resolvedAt ? "bad" : "accent") : i.resolvedAt ? "ok" : i.triage?.severity === "critical" ? "bad" : "warn",
+      title: i.kind === "handoff" ? `${i.priority === "critical" ? "Critical: a" : "A"} user needs a reply` : `${i.resolvedAt ? "Resolved: " : ""}${i.triage?.title ?? i.kind}`,
       sub: d.apps.find((a) => a.id === i.appId)?.name ?? i.appId,
-      href: i.kind === "handoff" ? "#/chats" : "#/incidents",
+      href: i.kind === "handoff" ? (i.conversationId ? `#/chats?c=${i.conversationId}` : "#/chats") : "#/incidents",
     })),
     ...d.emails.filter((m) => m.receivedAt > day).map((m) => ({
       at: m.receivedAt,

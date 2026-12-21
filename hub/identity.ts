@@ -39,30 +39,41 @@ const text = (v: unknown, max: number): string | null => {
   return clean || null;
 };
 
+export type IdentityResult = { user: Identity; reason?: undefined } | { user: null; reason: string };
+
 /** The visitor the token vouches for, or null if it is missing, forged, expired or malformed. */
 export function verifyIdentity(app: AppConfig, token: unknown, now = Date.now()): Identity | null {
-  if (typeof token !== "string" || token.length > 2000) return null;
+  return checkIdentity(app, token, now).user;
+}
+
+/** Like verifyIdentity, with the reason a token was refused, so the owner can fix the app's side. */
+export function checkIdentity(app: AppConfig, token: unknown, now = Date.now()): IdentityResult {
+  const no = (reason: string) => ({ user: null, reason }) as const;
+  if (token === undefined || token === null || token === "") return no("missing");
+  if (typeof token !== "string" || token.length > 2000) return no("not a token (wrong type or too long)");
   const [body, sig, extra] = token.split(".");
-  if (!body || !sig || extra !== undefined) return null;
+  if (!body || !sig || extra !== undefined) return no("not a token (expected two parts joined by a dot)");
   const expected = crypto.createHmac("sha256", app.secretHash).update(body).digest();
   const given = Buffer.from(sig, "base64url");
-  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected))
+    return no("signature does not match: the app signs with a different secret key than the hub has (rotated?), or not with the sha256 hex of it");
 
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
   } catch {
-    return null;
+    return no("payload is not JSON");
   }
-  if (!p || typeof p !== "object") return null;
+  if (!p || typeof p !== "object") return no("payload is not an object");
   const exp = typeof p.exp === "number" ? p.exp : NaN;
   const nowS = now / 1000;
-  if (!(exp > nowS) || exp - nowS > MAX_TOKEN_AGE_S) return null;
+  if (!(exp > nowS)) return no(Number.isNaN(exp) ? "exp is missing (Unix seconds)" : "expired (is the page cached, or the server clock wrong?)");
+  if (exp - nowS > MAX_TOKEN_AGE_S) return no("exp is more than 2 days ahead (milliseconds instead of seconds?)");
   const id = text(p.id, 64);
   const name = text(p.name, 80);
-  if (!id || !name) return null;
+  if (!id || !name) return no("id or name is missing");
   const email = text(p.email, 200);
-  return { id, name, email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null, role: text(p.role, 40) };
+  return { user: { id, name, email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null, role: text(p.role, 40) } };
 }
 
 /** Makes a token: for tests and for apps written in TypeScript. */

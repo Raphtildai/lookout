@@ -5,7 +5,7 @@ import path from "node:path";
 import * as acc from "./accounts.js";
 import { adminOnly, bootstrapOwner, currentUser, forgot, inviteMail, isAdmin, login, logout, peekLink, redeemLink, resetMail, session, signedIn, viewer } from "./auth.js";
 import { mailReady, sendMail } from "./mailer.js";
-import { chat } from "./chat.js";
+import { chat, closeHandoff, upgradeHandoffs, findConversation, ownerRepliesSince, ownerReply } from "./chat.js";
 import { digestText, handleCommand, statusText } from "./commands.js";
 import { env } from "./config.js";
 import { chaos, demoShop, setChaos, type Chaos } from "./demo-shop.js";
@@ -18,10 +18,11 @@ import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
 import { notify, startBot, telegramReady } from "./telegram.js";
 import { claimSingleInstance } from "./singleton.js";
-import { verifyIdentity } from "./identity.js";
+import { checkIdentity, type Identity } from "./identity.js";
 
 reg.loadRegistry();
 acc.loadAccounts();
+upgradeHandoffs();
 
 const app = express();
 // Only the local reverse proxy (cPanel/Passenger) may set X-Forwarded-For; otherwise anyone could fake their IP and dodge the rate limits.
@@ -128,24 +129,79 @@ function chatCors(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-app.options("/api/chat", chatCors);
-app.post("/api/chat", chatCors, async (req, res) => {
-  const { key, conversationId, message, user } = req.body ?? {};
+/** The widget's app, if the key is known and the page is on one of its sites; otherwise sends the error. */
+function widgetApp(req: Request, res: Response) {
+  const key = req.body?.key;
   const a = typeof key === "string" ? reg.appByPublicKey(key) : undefined;
-  if (!a) return res.status(404).json({ error: "Unknown widget key" });
+  if (!a) return void res.status(404).json({ error: "Unknown widget key" });
   const origin = req.get("origin");
   const mine = [env.baseUrl, originOf(a.url), ...a.settings.allowedOrigins];
-  if (origin && !mine.includes(origin) && !isLocal(origin)) return res.status(403).json({ error: "This widget key is not allowed on this site" });
-  if (typeof conversationId !== "string" || !/^[\w-]{8,64}$/.test(conversationId) || typeof message !== "string" || !message.trim())
+  if (origin && !mine.includes(origin) && !isLocal(origin)) return void res.status(403).json({ error: "This widget key is not allowed on this site" });
+  return a;
+}
+
+/** Checks the visitor's sign-in token and notes the outcome for the app's page in the dashboard. */
+function visitor(a: reg.AppConfig, token: unknown): Identity | null {
+  const r = checkIdentity(a, token);
+  const log = (state.identity[a.id] ??= {});
+  const now = Date.now();
+  if (r.user) log.okAt = now;
+  else if (r.reason === "missing") log.noneAt = now;
+  else {
+    log.failAt = now;
+    log.failReason = r.reason;
+    console.warn(`chat: ${a.name} sent a sign-in token the hub refused: ${r.reason}`);
+  }
+  return r.user;
+}
+
+const validId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{8,64}$/.test(id);
+
+app.options("/api/chat", chatCors);
+app.post("/api/chat", chatCors, async (req, res) => {
+  const { conversationId, message, user } = req.body ?? {};
+  const a = widgetApp(req, res);
+  if (!a) return;
+  if (!validId(conversationId) || typeof message !== "string" || !message.trim())
     return res.status(400).json({ error: "conversationId and message are required" });
   if (!chatAllowed(req.ip ?? "?")) return res.status(429).json({ error: "Too many messages. Please try again later." });
   try {
     // A missing, forged or expired token just means a signed-out visitor: the chat still works.
-    res.json(await chat(a.id, conversationId, message, verifyIdentity(a, user)));
+    res.json(await chat(a.id, conversationId, message, visitor(a, user)));
   } catch (e) {
     console.error("chat:", e instanceof Error ? e.message : e);
     res.status(500).json({ error: "The assistant is unavailable. Please try again." });
   }
+});
+
+// The widget asks for replies from the team. It sends the chats it handed over from this browser;
+// for a signed-in visitor the hub also finds their handed-over chats from any device, so a reply
+// reaches them after a new chat, another day or on their phone.
+const pollHits = new Map<string, number[]>();
+app.options("/api/chat/replies", chatCors);
+app.post("/api/chat/replies", chatCors, (req, res) => {
+  const { conversationId, conversationIds, user } = req.body ?? {};
+  const a = widgetApp(req, res);
+  if (!a) return;
+  const ids = [conversationId, ...(Array.isArray(conversationIds) ? conversationIds.slice(0, 20) : [])].filter(validId);
+  const now = Date.now();
+  const ip = req.ip ?? "?";
+  const recent = (pollHits.get(ip) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= 30) return res.status(429).json({ error: "Too many requests" });
+  recent.push(now);
+  pollHits.set(ip, recent);
+  const who = checkIdentity(a, user).user;
+  const since = now - 30 * 86400_000;
+  const convs = state.conversations.filter(
+    (c) =>
+      c.appId === a.id &&
+      c.escalated &&
+      (c.turns.at(-1)?.at ?? c.startedAt) > since &&
+      // A signed-in visitor's chat is readable only with their token; a signed-out one with its id.
+      (c.user ? who?.id === c.user.id : ids.includes(c.id)),
+  );
+  const replies = convs.flatMap((c) => ownerRepliesSince(c, since).map((r) => ({ ...r, conversationId: c.id, startedAt: c.startedAt })));
+  res.json({ replies: replies.sort((x, y) => x.at - y.at).slice(-20) });
 });
 
 // --- Sign-in, accounts and hub settings ------------------------------------------
@@ -227,11 +283,18 @@ app.get("/api/overview", viewer, (req, res) => {
       muted: (state.mutes[a.id] ?? 0) > now,
       quiet: reg.inQuietHours(a),
       chat: a.settings.chat,
+      identity: a.settings.chat ? (state.identity[a.id] ?? {}) : null,
     })),
     incidents: state.incidents.slice(-40).reverse(),
     alerts: state.alerts.slice(-40).reverse(),
     emails: state.emails.slice(-30).reverse(),
-    conversations: state.conversations.slice(-20).reverse(),
+    // Every chat handed over in the last 30 days, then the latest others.
+    conversations: (() => {
+      const recent = state.conversations.slice(-30);
+      const handed = state.conversations.filter((c) => c.escalated && !recent.includes(c) && (c.turns.at(-1)?.at ?? c.startedAt) > now - 30 * 86400_000);
+      return [...handed, ...recent].reverse();
+    })(),
+    mail: mailReady(),
     demoEmails: env.demoMode ? DEMO_EMAILS.map((e) => e.label) : [],
     status: statusText(now),
   });
@@ -239,9 +302,23 @@ app.get("/api/overview", viewer, (req, res) => {
 
 app.post("/api/command", viewer, async (req, res) => {
   const command = String(req.body?.command ?? "");
-  if (/^\/(un)?mute/.test(command) && !isAdmin(req)) return res.json({ reply: "Only admins can mute alerts." });
-  res.json({ reply: await handleCommand(command) });
+  if (/^\/((un)?mute|reply|done)\b/.test(command) && !isAdmin(req)) return res.json({ reply: "Only admins can do that." });
+  res.json({ reply: await handleCommand(command, Date.now(), currentUser(req)?.name) });
 });
+
+// --- Replying to a visitor (admins) -------------------------------------------------
+app.post("/api/conversations/:id/reply", adminOnly, wrap(async (req, res) => {
+  const conv = findConversation(String(req.params.id));
+  if (!conv) return res.status(404).json({ error: "Conversation not found" });
+  const u = me(res);
+  res.json({ ...(await ownerReply(conv, String(req.body?.text ?? ""), u.name || u.email, { email: Boolean(req.body?.email) })), mail: mailReady() });
+}));
+app.post("/api/conversations/:id/done", adminOnly, wrap((req, res) => {
+  const conv = findConversation(String(req.params.id));
+  if (!conv) return res.status(404).json({ error: "Conversation not found" });
+  closeHandoff(conv);
+  res.json({ ok: true });
+}));
 
 // --- App registry (owner only) ----------------------------------------------------
 app.get("/api/apps", adminOnly, (_req, res) => res.json({ baseUrl: env.baseUrl, apps: reg.listApps().map(reg.publicView) }));

@@ -150,10 +150,15 @@ async function refresh() {
   }
   try {
     const first = !state.data;
-    state.data = await api("/api/overview");
+    const next = await api("/api/overview");
+    // Every 4 s: redraw only when something changed, so nothing flickers or jumps.
+    const sig = JSON.stringify({ ...next, status: undefined });
+    const changed = sig !== state.sig;
+    state.sig = sig;
+    state.data = next;
     state.error = null;
     if (first) navigate();
-    else if (current?.view.live) rerender();
+    else if (changed && current?.view.live) rerender();
     notifyNewAlerts();
   } catch (err) {
     state.error = err;
@@ -287,8 +292,19 @@ function renderDrawer() {
     ...d.alerts.map((a) => ({ at: a.at, html: safeHtml(a.text), me: false, buttons: a.buttons ?? [] })),
     ...state.sent,
   ].sort((a, b) => a.at - b.at).slice(-50);
+  // The bot refreshes every 4 s: rebuild only when a message came or went, and animate only
+  // the new ones (rebuilding everything replayed the pop-in on every bubble: the blinking).
+  const sig = items.map((m) => `${m.at}:${m.html.length}`).join("|");
+  if (sig === renderDrawer.sig) {
+    if (drawer.classList.contains("open")) markSeen();
+    else bell();
+    return;
+  }
+  renderDrawer.sig = sig;
+  const newest = renderDrawer.newest ?? Infinity; // nothing animates on the first draw
+  renderDrawer.newest = Math.max(0, ...items.map((m) => m.at));
   log.innerHTML = items.length
-    ? items.map((m) => `<div class="bubble ${m.me ? "me" : ""}">${m.html}<time>${clock(m.at)}</time></div>${
+    ? items.map((m) => `<div class="bubble ${m.me ? "me" : ""} ${m.at > newest ? "new" : ""}">${m.html}<time>${clock(m.at)}</time></div>${
         m.buttons?.length ? `<div class="bubble-buttons">${m.buttons.map((b) => `<button data-cmd="${esc(b.data)}">${esc(b.text)}</button>`).join("")}</div>` : ""
       }`).join("")
     : `<div class="chat-empty">${icon("bell")}<p>No alerts yet.<br>Quiet is good.</p></div>`;

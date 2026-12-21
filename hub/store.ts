@@ -44,6 +44,10 @@ export interface Incident {
   lastAlertAt: number | null;
   /** True when the alert was held back by quiet hours. */
   held?: boolean;
+  /** Handoffs: the conversation, and how soon it needs a person. */
+  conversationId?: string;
+  priority?: Priority;
+  topic?: Topic;
 }
 
 export interface EmailItem {
@@ -66,20 +70,38 @@ export interface EmailItem {
 }
 
 export interface ChatTurn {
-  role: "user" | "assistant";
+  /** "owner": a person on the team, replying from the dashboard or Telegram. */
+  role: "user" | "assistant" | "owner";
   text: string;
   at: number;
   /** Assistant turns only: the reply reads as "I don't know" or "the assistant is busy". */
   unsure?: boolean;
+  /** Owner turns only: the name of who replied. */
+  by?: string;
 }
+
+/** How soon a handed-over chat needs a person: critical means someone may be at risk. */
+export type Priority = "critical" | "high" | "normal" | "low";
+export const PRIORITIES: Priority[] = ["critical", "high", "normal", "low"];
+export type Topic = "safety" | "account" | "billing" | "bug" | "question" | "business" | "other";
+export const TOPICS: Topic[] = ["safety", "account", "billing", "bug", "question", "business", "other"];
 
 export interface Handoff {
   reason: string;
   summary: string;
   contact: string | null;
+  /** Kept for chats handed over before priority existed. */
   urgency: "normal" | "urgent";
+  priority?: Priority;
+  topic?: Topic;
+  /** waiting: nobody has answered yet; replied: the team answered; done: closed. */
+  status?: "waiting" | "replied" | "done";
+  incidentId?: string;
   at: number;
 }
+
+/** A handoff's priority, also for ones stored before priority existed. */
+export const priorityOf = (h: Handoff): Priority => h.priority ?? (h.urgency === "urgent" ? "high" : "normal");
 
 export interface Conversation {
   id: string;
@@ -112,6 +134,17 @@ export interface State {
   lastDigestDay: string | null;
   /** Model calls today, so the Claude cap survives restarts. */
   aiUsage: { day: string; free: number; claude: number };
+  /** Per app: what the last chat messages said about who is signed in (hub/identity.ts). */
+  identity: Record<string, IdentityLog>;
+}
+
+/** Lets the owner see whether an app's sign-in tokens arrive and pass, without reading logs. */
+export interface IdentityLog {
+  okAt?: number;
+  /** A message without a token: a signed-out visitor, or the app is not sending tokens. */
+  noneAt?: number;
+  failAt?: number;
+  failReason?: string;
 }
 
 const empty = (): State => ({
@@ -125,6 +158,7 @@ const empty = (): State => ({
   imapLastUid: 0,
   lastDigestDay: null,
   aiUsage: { day: "", free: 0, claude: 0 },
+  identity: {},
 });
 
 function load(): State {

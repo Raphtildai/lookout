@@ -1,13 +1,16 @@
 import { appById, listApps } from "./registry.js";
 import { esc } from "./guard.js";
 import { formatIncident, openIncidents } from "./incidents.js";
-import { save, state } from "./store.js";
+import { closeHandoff, findConversation, ownerReply, PRIORITY_LABEL } from "./chat.js";
+import { priorityOf, save, state } from "./store.js";
 
 const help = () => `<b>Lookout</b> watches your apps and inbox.
 /status: health of every app
 /incidents: open incidents
 /emails: important emails from the last 24 h
 /digest: summary of the last 24 h
+/reply &lt;chat id&gt; &lt;message&gt;: answer a visitor in their chat (the first 8 characters of the id are enough)
+/done &lt;chat id&gt;: close a handed-over chat
 /mute &lt;app|all&gt; &lt;minutes&gt; · /unmute &lt;app|all&gt;
 Apps: ` + listApps().map((a) => a.id).join(", ");
 
@@ -42,8 +45,9 @@ export function digestText(now = Date.now()): string {
 }
 
 /** Owner commands from Telegram (typed or from buttons). */
-export async function handleCommand(input: string, now = Date.now()): Promise<string> {
+export async function handleCommand(input: string, now = Date.now(), by = "The team"): Promise<string> {
   const [cmd, ...args] = input.trim().split(/\s+/);
+  const rest = input.trim().replace(/^\S+\s+\S+\s*/, "");
   switch (cmd.replace(/@.*/, "")) {
     case "/start":
     case "/help":
@@ -71,9 +75,29 @@ export async function handleCommand(input: string, now = Date.now()): Promise<st
       return `<b>Draft reply to ${esc(m.from)}</b> (not sent; copy it into your mail app):\n\n${esc(m.replyDraft)}`;
     }
     case "/chat": {
-      const c = state.conversations.find((x) => x.id === args[0]);
+      const c = findConversation(args[0] ?? "");
       if (!c) return "Conversation not found.";
-      return `<b>Chat on ${esc(appById(c.appId)?.name ?? c.appId)}</b>\n\n${c.turns.map((t) => `<b>${t.role === "user" ? "Visitor" : "Assistant"}:</b> ${esc(t.text)}`).join("\n\n")}`;
+      const who = (t: (typeof c.turns)[number]) => (t.role === "user" ? "Visitor" : t.role === "owner" ? `${esc(t.by ?? "Team")} (team)` : "Assistant");
+      return [
+        `<b>Chat on ${esc(appById(c.appId)?.name ?? c.appId)}</b>${c.handoff ? ` · ${PRIORITY_LABEL[priorityOf(c.handoff)]}${c.handoff.topic ? ` · ${esc(c.handoff.topic)}` : ""}` : ""}`,
+        "",
+        c.turns.map((t) => `<b>${who(t)}:</b> ${esc(t.text)}`).join("\n\n"),
+        "",
+        `Reply: <code>/reply ${c.id.slice(0, 8)} your message</code>`,
+      ].join("\n");
+    }
+    case "/reply": {
+      const c = findConversation(args[0] ?? "");
+      if (!c) return "Conversation not found. Usage: /reply &lt;chat id&gt; &lt;message&gt;";
+      if (!rest) return "Write the message after the chat id.";
+      const { emailed } = await ownerReply(c, rest, by, { email: true });
+      return `✉️ Sent to the visitor's chat${emailed ? ` and emailed to ${esc(emailed)}` : ""}. They see it next time the chat window is open.`;
+    }
+    case "/done": {
+      const c = findConversation(args[0] ?? "");
+      if (!c) return "Conversation not found.";
+      closeHandoff(c);
+      return "✅ Chat closed.";
     }
     case "/digest":
       return digestText(now);
