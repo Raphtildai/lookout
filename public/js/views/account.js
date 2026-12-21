@@ -344,7 +344,7 @@ export const settings = {
   title: "Settings",
   render({ session: s }) {
     if (!s.admin) return `<div class="card empty"><b>Admins only</b>Ask an admin if you need access.</div>`;
-    return `<div class="page-head"><div><h1>Settings</h1><p>How this hub describes itself and sends email.</p></div></div>
+    return `<div class="page-head"><div><h1>Settings</h1><p>How this hub describes itself, sends email and reaches your phone.</p></div></div>
       <div class="narrow">
       <section class="card section"><div class="card-head"><h3>About this hub</h3><span class="sub">Shown on the sign-in page, the overview and in invite emails</span></div>
         <form data-form="about"><div class="section-body">
@@ -359,7 +359,8 @@ export const settings = {
             ? "Invites and password resets are sent from the hub's mailbox over SMTP. Send yourself a test to be sure they arrive."
             : "Set <code>SMTP_HOST</code>, <code>SMTP_USER</code> and <code>SMTP_PASS</code> in <code>.env</code> (or reuse <code>IMAP_*</code>), then restart. Until then, invite and reset links are shown to the admin who sends them."}</p>
           <div><button class="btn" data-act="test-mail" ${s.mail ? "" : "disabled"}>${icon("mail")} Send a test email to ${esc(s.user?.email ?? "me")}</button></div>
-        </div></section></div>`;
+        </div></section>
+      <section class="card section" id="telegram"><div class="card-head"><h3>Telegram</h3><span class="sub">Loading…</span></div></section></div>`;
   },
   mount(el, ctx) {
     if (!ctx.session.admin) return;
@@ -382,6 +383,7 @@ export const settings = {
         btn.disabled = false;
       }
     });
+    mountTelegram(el.querySelector("#telegram"), ctx);
     el.querySelector("[data-act=test-mail]").addEventListener("click", async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -396,3 +398,102 @@ export const settings = {
     });
   },
 };
+
+// ---------- Telegram (Settings) ----------
+function telegramHtml(t) {
+  const badge = t.connected ? `<span class="badge ok"><span class="led"></span>Connected</span>` : t.source ? `<span class="badge warn"><span class="led"></span>Waiting for Start</span>` : `<span class="badge"><span class="led"></span>Not set up</span>`;
+  const head = `<div class="card-head"><h3>Telegram</h3>${badge}</div>`;
+  if (t.source === "env")
+    return `${head}<div class="section-body"><p class="muted" style="margin:0">Set in the hub's <code>.env</code> (<code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_OWNER_CHAT_ID</code>). To manage it here instead, remove those two lines and restart the hub.</p>
+      ${t.connected ? `<div><button class="btn" data-tg="test">${icon("send")} Send a test alert</button></div>` : ""}</div>`;
+  if (!t.source)
+    return `${head}<form data-tg-form><div class="section-body">
+      <p class="muted" style="margin:0">Alerts, handoffs and the bot's commands on your phone. It takes a minute:</p>
+      <ol class="steps">
+        <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a>, send <code>/newbot</code> and choose a name.</li>
+        <li>Paste the token it sends you here, and press Connect.</li>
+        <li>Open the link that appears and press <b>Start</b>: that links your chat.</li>
+      </ol>
+      <div class="field"><label for="tg-token">Bot token</label><input class="input" id="tg-token" name="token" autocomplete="off" spellcheck="false" placeholder="123456789:AAE…" required>
+        <span class="help">Kept on the server only, never shown again.</span></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary">${icon("send")} Connect</button></div>
+    </div></form>`;
+  const bot = `<a href="https://t.me/${esc(t.botName)}" target="_blank" rel="noopener">@${esc(t.botName)}</a>`;
+  if (!t.connected)
+    return `${head}<div class="section-body">
+      <p style="margin:0">Bot ${bot} is ready. Now open this link on the phone where you want the alerts and press <b>Start</b>:</p>
+      ${t.pairing
+        ? `<div class="keybox wrap"><code>${esc(t.pairing.link)}</code><button class="btn sm" data-tg="copy">${icon("copy")}</button></div>
+           <div class="row"><a class="btn primary" href="${esc(t.pairing.link)}" target="_blank" rel="noopener">${icon("external")} Open in Telegram</a><span class="muted small">This page updates by itself. The link works until ${new Date(t.pairing.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</span></div>`
+        : `<div class="callout warn">${icon("clock")}<div>The link expired. Make a new one.</div></div><div><button class="btn primary" data-tg="pair">${icon("refresh")} New link</button></div>`}
+      <div class="row" style="justify-content:flex-end"><button class="btn danger-ghost" data-tg="disconnect">Use another bot</button></div>
+    </div>`;
+  return `${head}<div class="section-body">
+    <p style="margin:0">Alerts go to ${bot}${t.ownerName ? `, linked to ${esc(t.ownerName)}'s chat` : ""}${t.linkedAt ? ` ${ago(t.linkedAt)}` : ""}.</p>
+    <div class="row"><button class="btn" data-tg="test">${icon("send")} Send a test alert</button><button class="btn" data-tg="pair">${icon("refresh")} Link another chat</button><span class="spacer"></span><button class="btn danger-ghost" data-tg="disconnect">Disconnect</button></div>
+  </div>`;
+}
+
+function mountTelegram(box, ctx) {
+  let t = null;
+  let timer = null;
+  const draw = () => {
+    box.innerHTML = telegramHtml(t);
+    clearTimeout(timer);
+    // Waiting for Start: check every few seconds until linked, while this page is open.
+    if (t.source === "dashboard" && !t.connected && t.pairing) timer = setTimeout(load, 3000);
+  };
+  const load = async () => {
+    if (!box.isConnected) return;
+    try {
+      const was = t?.connected;
+      t = await api("/api/settings/telegram");
+      if (t.connected && was === false) {
+        ctx.toast("Telegram linked: alerts will arrive there", "ok", "check");
+        ctx.refresh();
+      }
+      draw();
+    } catch (err) {
+      box.innerHTML = `<div class="card-head"><h3>Telegram</h3></div><div class="section-body"><p class="form-err">${esc(err.message)}</p></div>`;
+    }
+  };
+  const act = async (b, fn) => {
+    b.disabled = true;
+    try {
+      await fn();
+    } catch (err) {
+      ctx.toast(err.message, "bad", "alert");
+    } finally {
+      b.disabled = false;
+    }
+  };
+  box.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector("button");
+    act(b, async () => {
+      t = await api("/api/settings/telegram", { body: { token: e.target.token.value } });
+      draw();
+    });
+  });
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tg]");
+    if (!b) return;
+    const what = b.dataset.tg;
+    if (what === "copy") return copy(t.pairing?.link ?? "", b);
+    act(b, async () => {
+      if (what === "test") {
+        await api("/api/settings/telegram/test", { body: {} });
+        ctx.toast("Test alert sent: check Telegram", "ok", "send");
+      } else if (what === "pair") {
+        t = await api("/api/settings/telegram/pair", { body: {} });
+        draw();
+      } else if (what === "disconnect") {
+        if (!(await confirmBox("Disconnect Telegram?", "Alerts then go to the dashboard only, until you connect a bot again.", "Disconnect", true))) return;
+        t = await api("/api/settings/telegram", { method: "DELETE" });
+        draw();
+        ctx.refresh();
+      }
+    });
+  });
+  load();
+}

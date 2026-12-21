@@ -16,7 +16,7 @@ import { refreshSite, sitePages, siteStatus } from "./site.js";
 import { checkApp, startMonitor } from "./monitor.js";
 import * as reg from "./registry.js";
 import { save, state, type AppEvent } from "./store.js";
-import { notify, startBot, telegramReady } from "./telegram.js";
+import { connectTelegram, disconnectTelegram, newPairing, notify, startBot, telegramReady, telegramStatus, testTelegram } from "./telegram.js";
 import { claimSingleInstance } from "./singleton.js";
 import { checkIdentity, type Identity } from "./identity.js";
 
@@ -251,6 +251,19 @@ app.post("/api/settings/test-mail", adminOnly, wrap(async (_req, res) => {
   const sent = await sendMail({ to: u.email, subject: "Lookout test email", lines: [`Hi ${u.name},`, "Lookout can send email: invites and password resets will reach people."] });
   if (!sent) throw new Error(mailReady() ? "The mail server refused the message. Check SMTP_* in .env and the hub's log." : "Outgoing mail is not set up. Add SMTP_* (or IMAP_*) to .env.");
   res.json({ ok: true, to: u.email });
+}));
+
+// Telegram from the dashboard: paste the bot token, then press Start on the one-time link.
+app.get("/api/settings/telegram", adminOnly, (_req, res) => res.json(telegramStatus()));
+app.post("/api/settings/telegram", adminOnly, wrap(async (req, res) => res.json(await connectTelegram(req.body?.token))));
+app.post("/api/settings/telegram/pair", adminOnly, wrap((_req, res) => res.json(newPairing())));
+app.post("/api/settings/telegram/test", adminOnly, wrap(async (_req, res) => {
+  await testTelegram();
+  res.json({ ok: true });
+}));
+app.delete("/api/settings/telegram", adminOnly, wrap((_req, res) => {
+  disconnectTelegram();
+  res.json(telegramStatus());
 }));
 
 // --- Dashboard data -------------------------------------------------------------

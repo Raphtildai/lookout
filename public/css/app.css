@@ -55,7 +55,7 @@ svg { flex: none; }
 .nav a .badge { margin-left: auto; }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .conn { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); display: grid; gap: 6px; }
-.conn div { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.conn div, .conn a { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
 .conn .led { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .conn .led.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .who { display: flex; align-items: center; gap: 8px; padding: 4px 6px; font-size: 13px; }
@@ -464,3 +464,5 @@ details[open] > summary .chev { transform: rotate(90deg); }
   .reply .row .btn { flex: 1; }
   .reply .row .spacer { display: none; }
 }
+.steps { margin: 0; padding-left: 20px; color: var(--text-2); line-height: 1.7; }
+.conn a { color: var(--accent-text); text-decoration: none; } .conn a:hover { text-decoration: underline; }

@@ -212,7 +212,11 @@ function chrome() {
         ],
         [d.telegram, d.telegram ? "Telegram connected" : "Telegram not set up", "Alerts go to the owner's phone"],
         [d.email !== "off", d.email === "imap" ? "Mailbox connected" : d.email === "demo" ? "Demo mailbox" : "Mailbox off", "Inbox triage"],
-      ].map(([on, t, title]) => `<div title="${esc(title)}"><span class="led ${on ? "on" : ""}"></span>${esc(t)}</div>`).join("")
+      ].map(([on, t, title]) =>
+        // An admin can connect Telegram from Settings: the line links there.
+        !on && /^Telegram/.test(t) && state.session.admin
+          ? `<a href="#/settings" title="Connect Telegram in Settings"><span class="led"></span>${esc(t)} · connect</a>`
+          : `<div title="${esc(title)}"><span class="led ${on ? "on" : ""}"></span>${esc(t)}</div>`).join("")
     : "";
 
   const u = state.session.user;

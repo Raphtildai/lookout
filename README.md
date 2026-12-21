@@ -30,7 +30,7 @@ cp .env.example .env     # add ANTHROPIC_API_KEY (Telegram and IMAP are optional
 npm start                # http://localhost:8788  · demo shop at /demo-shop/
 ```
 
-Without Telegram, alerts appear in the dashboard's phone panel and in the console. Without a model key, alerts are rule-based and the chat says it's offline.
+Telegram can be connected from Settings in the dashboard (paste the token from @BotFather, then press Start on the link it shows), or with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_CHAT_ID` in `.env`, which win. Without Telegram, alerts appear in the dashboard's phone panel and in the console. Without a model key, alerts are rule-based and the chat says it's offline.
 
 ### Accounts
 
