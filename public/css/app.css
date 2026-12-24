@@ -466,3 +466,6 @@ details[open] > summary .chev { transform: rotate(90deg); }
 }
 .steps { margin: 0; padding-left: 20px; color: var(--text-2); line-height: 1.7; }
 .conn a { color: var(--accent-text); text-decoration: none; } .conn a:hover { text-decoration: underline; }
+.server-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) { .server-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .server-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

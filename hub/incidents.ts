@@ -3,7 +3,30 @@ import { appById, inQuietHours, knowledgeOf, type AppConfig } from "./registry.j
 import { esc, untrusted } from "./guard.js";
 import { hasKey, structured } from "./llm.js";
 import { isMuted, newId, save, state, type Incident, type Triage } from "./store.js";
+import { env } from "./config.js";
 import { notify } from "./telegram.js";
+
+/** One line on the shared server for diagnosing a slow or failing app: is it the apps or the host? */
+export function serverContext(): string | null {
+  const latest = (name: string) => (state.checks.server ?? []).filter((c) => c.check === name).at(-1);
+  const load = latest("load");
+  if (!load) return null;
+  const cpu = latest("cpu");
+  const mem = latest("memory");
+  return [
+    `Shared server now: load ${load.detail} for the whole machine (other accounts included).`,
+    `Your own processes: CPU ${cpu?.detail ?? "unknown"}, memory ${mem?.detail ?? "unknown"}.`,
+    hostBusy() ? "The machine is busy while your processes are not: likely the host (other accounts), not the app." : "",
+  ].filter(Boolean).join(" ");
+}
+
+/** The machine is loaded while this account's processes are quiet: the host's problem. */
+export function hostBusy(): boolean {
+  const latest = (name: string) => (state.checks.server ?? []).filter((c) => c.check === name).at(-1);
+  const load = latest("load")?.value;
+  const cpu = latest("cpu")?.value;
+  return load !== undefined && load >= env.server.busyLoadPerCpu && cpu !== undefined && cpu < env.server.appsCpuPct / 2;
+}
 
 const REMIND_EVERY_MS = 2 * 3600_000;
 
@@ -33,8 +56,17 @@ export function ruleTriage(inc: Pick<Incident, "kind" | "signal">, app: AppConfi
     cert: { severity: "minor", title: `${app.name} certificate expires soon`, user_impact: "Browsers will block the site when it expires." },
     handoff: { severity: "minor", title: `A user of ${app.name} needs you`, user_impact: "One person is waiting for a reply." },
     heartbeat: { severity: "major", title: `A scheduled job of ${app.name} stopped`, user_impact: "Work that runs in the background is not happening." },
-    server: { severity: "major", title: "The server is running out of resources", user_impact: "Every app on this server may slow down or fail." },
+    server: { severity: "major", title: "Your apps are near the server's limits", user_impact: "Your apps may slow down, or the host may stop them at its limits." },
   };
+  // Slow or failing while the shared machine is overloaded and your apps are idle: say so.
+  if ((inc.kind === "slow" || inc.kind === "down") && hostBusy())
+    return {
+      ...t[inc.kind],
+      likely_cause: `The shared server is overloaded by other accounts while your apps use little CPU. ${inc.signal}`,
+      first_steps: ["Ask your host to look at the server's load (Apps & keys → This server shows the readings).", "Restart the app if it stays stuck after the load drops."],
+      confidence: "medium",
+      by: "rules",
+    };
   return { ...t[inc.kind], likely_cause: inc.signal, first_steps: [], confidence: "low", by: "rules" };
 }
 
@@ -50,6 +82,7 @@ async function triage(inc: Incident, app: AppConfig): Promise<Triage> {
       user: [
         `App: ${app.name} (${app.id}). ${app.description}`,
         `Rule that fired: ${inc.kind}: ${inc.signal}`,
+        ...(app.type !== "server" && serverContext() ? [serverContext()!] : []),
         `Recent checks (oldest first):\n${checks.map((c) => `${new Date(c.at).toISOString()} ${c.check} ${c.ok ? "OK" : "FAIL"} status=${c.status ?? "-"} ${c.ms ?? "-"}ms ${c.detail}`).join("\n") || "none"}`,
         `Recent error events:\n${untrusted("app-logs", events.map((e) => `${new Date(e.at).toISOString()} [${e.level}] ${e.message}${e.context ? " | " + e.context : ""}`).join("\n") || "none")}`,
         `App notes and runbook:\n${knowledgeOf(app)}`,

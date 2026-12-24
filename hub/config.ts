@@ -61,8 +61,16 @@ export const env = {
   /** Thresholds for "This server". */
   server: {
     diskPct: Number(process.env.SERVER_DISK_ALERT_PCT ?? 90),
-    memFreePct: Number(process.env.SERVER_MEM_FREE_ALERT_PCT ?? 8),
-    loadPerCpu: Number(process.env.SERVER_LOAD_ALERT_PER_CPU ?? 2),
+    /** CPU your own processes use, in % of one CPU (100 = one full core), as hosting limits count it. */
+    appsCpuPct: Number(process.env.SERVER_APPS_CPU_ALERT_PCT ?? 90),
+    /** Memory your own processes use, in MB. Set it a little under your plan's memory limit. */
+    appsMemMb: Number(process.env.SERVER_APPS_MEM_ALERT_MB ?? 2048),
+    /** Whole-machine load per CPU above which the server is shown as busy. Never alerts. */
+    busyLoadPerCpu: Number(process.env.SERVER_BUSY_LOAD_PER_CPU ?? 2),
     diskPath: process.env.SERVER_DISK_PATH ?? process.env.HOME ?? "/",
+    /** Your plan's file limit (cPanel's "File Usage", inodes: files and folders). 0 turns the count off. */
+    filesLimit: Number(process.env.SERVER_FILES_LIMIT ?? 250_000),
+    filesAlertPct: Number(process.env.SERVER_FILES_ALERT_PCT ?? 85),
+    filesPath: process.env.SERVER_FILES_PATH ?? process.env.HOME ?? "/",
   },
 };

@@ -66,8 +66,9 @@ function tile(a, d) {
     const r = serverReadings(a);
     const val = (k) => (r[k] ? esc(r[k].detail) : "–");
     return `<a class="tile" href="#/apps/${a.id}"><div class="tile-top"><span class="sdot ${h.cls}"></span>${icon("server")}<span class="tile-name">${esc(a.name)}</span><span class="small muted">${h.label}</span></div>
-      <div class="tile-meta"><span>Disk <b>${val("disk")}</b></span><span>Memory <b>${val("memory")}</b></span></div>
-      <div class="tile-meta"><span>Load <b>${val("load")}</b></span></div>
+      <div class="tile-meta"><span>Your apps: CPU <b>${val("cpu")}</b></span><span>Memory <b>${val("memory")}</b></span></div>
+      <div class="tile-meta"><span>Files <b>${val("files")}</b></span></div>
+      <div class="tile-meta"><span>Disk <b>${val("disk")}</b></span><span title="The whole shared machine, other accounts included. Never alerts.">Server load <b>${val("load")}</b></span></div>
       ${h.mine.map((i) => `<div class="tile-problem">${esc(i.triage?.title ?? i.kind)}</div>`).join("")}</a>`;
   }
   const up = uptime(a);

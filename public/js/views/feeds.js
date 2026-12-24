@@ -58,11 +58,15 @@ const prioBadge = (p) => `<span class="badge ${PRIO[p].cls} prio">${p === "criti
 // What to do first when Claude gave no steps (rule-based alerts), per kind of problem.
 const STEPS = {
   down: ["Open the site to confirm it is down for you too.", "Read the app's error log, then restart it (cPanel → Setup Node.js / Python App → Restart).", "If it still fails, check that the domain and TLS certificate are fine."],
-  slow: ["Look at this server's CPU, memory and load.", "Look for slow database queries or a stuck background job.", "Restart the app if it does not recover within a few minutes."],
+  slow: ["Open This server: if the server load is high while your apps' CPU is low, the shared server is busy with other accounts: ask your host.", "Look for slow database queries or a stuck background job.", "Restart the app if it does not recover within a few minutes."],
   errors: ["Read the latest errors: open Details in the bot.", "If they began after a deploy, roll it back."],
   cert: ["Renew the certificate: cPanel → SSL/TLS Status → Run AutoSSL."],
   heartbeat: ["Check the cron job still exists and ran (cPanel → Cron Jobs).", "Run the command by hand to see its error."],
-  server: ["Find what fills disk or memory: old logs, backups, a runaway process.", "Restart the heaviest app if memory is the problem."],
+  server: [
+    "CPU or memory: in cPanel's Terminal, run ps aux --sort=-%cpu | head to find the process, then restart that app.",
+    "Files: find the folders with the most files with cd ~ && for d in $(ls -A); do echo \"$(find \"$d\" -xdev | wc -l) $d\"; done | sort -rn | head, then clear caches (~/.cache/pip, ~/.npm/_cacache, __pycache__) and old virtualenvs.",
+    "Disk: clear old logs and backups.",
+  ],
 };
 
 /** The next steps for an open incident, most important first. */

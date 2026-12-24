@@ -185,7 +185,7 @@ function row(a, d) {
   const up = uptime(a);
   const ms = lastLatency(a);
   const initials = a.type === "server" ? icon("server") : esc(a.name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase());
-  const feats = a.type === "server" ? ["Disk · memory · load"] : [a.chat ? "Chat" : null, a.monitored ? "Monitoring" : null, a.heartbeats.length ? `${a.heartbeats.length} heartbeat${a.heartbeats.length > 1 ? "s" : ""}` : null].filter(Boolean);
+  const feats = a.type === "server" ? ["Your apps' CPU · memory · files · disk"] : [a.chat ? "Chat" : null, a.monitored ? "Monitoring" : null, a.heartbeats.length ? `${a.heartbeats.length} heartbeat${a.heartbeats.length > 1 ? "s" : ""}` : null].filter(Boolean);
   return `<tr data-id="${a.id}">
     <td><div class="app-cell"><span class="app-icon" style="background:${a.type === "server" ? "var(--text-2)" : colorFor(a.id)}">${initials}</span><div><b>${esc(a.name)}</b><small>${esc(a.url || a.description || "")}</small></div></div></td>
     <td><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="sdot ${h.cls}"></span>${h.label}</span></td>
@@ -322,10 +322,10 @@ function statusSection(a, d) {
   const h = health(a, d);
   if (a.type === "server") {
     const r = serverReadings(a);
-    const tileFor = (k, label) => `<div class="card kpi"><div class="label">${label}</div><div class="value" style="font-size:22px">${r[k] ? esc(r[k].detail) : "–"}</div><div class="hint">${r[k] ? (r[k].ok ? "within limits" : "over the limit") : "no reading yet"}</div></div>`;
+    const tileFor = (k, label, info) => `<div class="card kpi"><div class="label">${label}</div><div class="value" style="font-size:20px">${r[k] ? esc(r[k].detail) : "–"}</div><div class="hint">${!r[k] ? "no reading yet" : info ?? (r[k].ok ? "within limits" : "over the limit")}</div></div>`;
     return `<section class="card section" id="sec-status"><div class="card-head"><h3>Status</h3><span class="row"><span class="sdot ${h.cls}"></span>${h.label}</span></div>
-      <div class="section-body"><div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">${tileFor("disk", "Disk")}${tileFor("memory", "Memory")}${tileFor("load", "Load")}</div>
-      <p class="small muted" style="margin:0">Read from the machine Lookout runs on, which is the same server as your apps. Alerts after three readings in a row over the limit.</p></div></section>`;
+      <div class="section-body"><div class="kpis server-kpis">${tileFor("cpu", "CPU · your apps")}${tileFor("memory", "Memory · your apps")}${tileFor("files", "Files · plan limit", r.files && !r.files.ok ? "over the alert level: delete caches, old files" : undefined)}${tileFor("disk", "Disk")}${tileFor("load", "Load · whole server", "other accounts included · never alerts")}</div>
+      <p class="small muted" style="margin:0">CPU and memory add up your own processes (Lookout and your apps), which is what the host's limits count. Files counts everything in your home folder against the plan's file limit, every 30 minutes. Server load covers the whole shared machine, so it mostly shows other accounts' work: it is shown for context and never alerts. Alerts after three readings in a row over a limit.</p></div></section>`;
   }
   const up = uptime(a);
   const ms = lastLatency(a);
@@ -393,7 +393,7 @@ function ownerSections(a, cfg, base) {
         <div class="field full"><label>Description</label><textarea class="textarea" name="description" maxlength="300" style="min-height:60px">${esc(cfg.description)}</textarea><span class="help">Helps Claude route emails to this app.</span></div>
       </div>
       <div>
-        ${sw("s.monitor", s.monitor, "Monitoring", web ? "Uptime, speed and certificate checks" : "Disk, memory and load readings")}
+        ${sw("s.monitor", s.monitor, "Monitoring", web ? "Uptime, speed and certificate checks" : "Your apps' CPU and memory, and the disk")}
         ${web ? sw("s.chat", s.chat, "Support assistant", "Answer this app's users with the chat widget") : ""}
         ${web ? sw("s.errorAlerts", s.errorAlerts, "Error alerts", "Alert when the app reports a burst of errors") : ""}
         ${sw("s.quietEnabled", !!q, "Quiet hours", "Hold back everything except critical problems")}
